@@ -9,6 +9,11 @@
   "paymentAliases": {"红包": "支付宝余额"},
   "standalonePaymentMethods": ["红包"],
   "fallbackPaymentAliases": {"花呗分期": "花呗"},
+  "expensePaymentAliases": [
+    {"method": "^花呗分期(?:\\([1-9][0-9]*期\\)|（[1-9][0-9]*期）)$", "account": "花呗分期"},
+    {"method": "^花呗&花呗立减$", "account": "花呗"}
+  ],
+  "repaymentAccountAliases": {"借呗还款": {"借呗": "蚂蚁借呗"}},
   "discountSuffixes": [
     "红包", "奖励金抵扣", "商家折扣", "订单优惠", "优惠", "奖励金", "商家代金券",
     "口碑随机立减", "口碑立减", "基金份额红包", "现金抵价券", "每周二权益日立减"

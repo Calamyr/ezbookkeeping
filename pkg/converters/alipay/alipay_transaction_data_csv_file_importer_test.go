@@ -306,6 +306,7 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 		{AccountId: 4, Name: card, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
 		{AccountId: 5, Name: debitCard, Category: models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT},
 		{AccountId: 6, Name: "示例收款人", Category: models.ACCOUNT_CATEGORY_VIRTUAL},
+		{AccountId: 7, Name: "蚂蚁借呗", Category: models.ACCOUNT_CATEGORY_DEBT},
 	}
 	tests := []struct {
 		name               string
@@ -330,6 +331,10 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 		{"wallet to investment", fundCompany + ",普通转入,不计收支,余额&红包,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额&红包", fundCompany, 1, 2},
 		{"investment to wallet", "余额,普通转账,不计收支," + fundCompany + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, fundCompany, "余额", 2, 1},
 		{"wallet to Huabei", "蚂蚁花呗,普通转账,不计收支,支付宝,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "支付宝", "蚂蚁花呗", 1, 3},
+		{"repay Jiebei to its short name", "借呗,借呗还款,不计收支,余额宝,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额宝", "借呗", 2, 7},
+		{"Jiebei repayment with mixed funding remains unresolved", "借呗,借呗还款,不计收支,余额&余额宝,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额&余额宝", "借呗", 0, 7},
+		{"unrelated repayment to the same party", "借呗,其他还款,不计收支,余额宝,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额宝", "借呗", 2, 0},
+		{"different party for the same product", "其他机构,借呗还款,不计收支,余额宝,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额宝", "其他机构", 2, 0},
 		{"investment income", fundCompany + ",余额宝-2024.02.10-收益发放,收入,余额宝,交易成功", models.TRANSACTION_DB_TYPE_INCOME, "余额宝", "", 2, 0},
 		{"investment income without payment method", fundCompany + ",余额宝-2024.02.10-收益发放,收入,,交易成功", models.TRANSACTION_DB_TYPE_INCOME, "余额宝", "", 2, 0},
 		{"Yuebao withdrawal to wallet with a person's name", "示例收款人,余额宝-转出到余额,不计收支,余额宝,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额宝", "支付宝余额", 2, 1},
@@ -342,10 +347,11 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 		{"credit card repayment", "示例银行,信用卡还款,不计收支,余额&红包,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额&红包", "示例银行", 1, 4},
 	}
 
+	shortJiebei := models.Account{AccountId: 8, Name: "借呗", Category: models.ACCOUNT_CATEGORY_DEBT}
 	for _, fixture := range []struct {
 		name   string
 		ledger []models.Account
-	}{{"existing accounts", ledger}, {"empty ledger", nil}} {
+	}{{"existing accounts", ledger}, {"explicit Jiebei account", append(ledger, shortJiebei)}, {"empty ledger", nil}} {
 		t.Run(fixture.name, func(t *testing.T) {
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
@@ -369,6 +375,9 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 					assert.Equal(t, tt.source, transaction.OriginalSourceAccountName)
 					assert.Equal(t, tt.target, transaction.OriginalDestinationAccountName)
 					sourceID, targetID := tt.sourceID, tt.targetID
+					if tt.target == shortJiebei.Name && fixture.name == "explicit Jiebei account" {
+						targetID = shortJiebei.AccountId
+					}
 					if len(fixture.ledger) == 0 {
 						sourceID, targetID = 0, 0
 					}
@@ -419,6 +428,7 @@ func TestAlipayCsvFileImporterParseImportedData_PaymentWithDiscount(t *testing.T
 		{AccountId: 2, Name: secondCard, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
 		{AccountId: 3, Name: "花呗", Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
 		{AccountId: 4, Name: "余额宝", Category: models.ACCOUNT_CATEGORY_INVESTMENT},
+		{AccountId: 5, Name: "花呗分期(12期)", Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
 	}
 	tests := []struct {
 		method    string
@@ -441,6 +451,14 @@ func TestAlipayCsvFileImporterParseImportedData_PaymentWithDiscount(t *testing.T
 		{firstCard + "&每周二权益日立减", 1},
 		{"花呗分期", 3},
 		{"花呗分期&商家代金券", 3},
+		{"花呗分期(3期)", 3},
+		{"花呗分期(6期)", 3},
+		{"花呗分期（6期）", 3},
+		{"花呗分期(12期)", 5},
+		{"花呗&花呗立减", 3},
+		{"花呗分期(0期)", 0},
+		{"花呗分期(6期)&余额", 0},
+		{"余额宝&花呗立减", 0},
 		{firstCard + "&" + secondCard, 0},
 		{firstCard + "&红包&余额宝", 0},
 		{secondCard + "&商家折扣&未知方式", 0},

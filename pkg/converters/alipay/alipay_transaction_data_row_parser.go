@@ -243,6 +243,13 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 				} else if strings.Index(productName, alipayTransactionDataProductNameRepaymentText) >= 0 { // repayment
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
 					data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = targetName
+					if p.accounts[targetName] == nil && (statusName == alipayTransactionDataStatusRepaymentSuccessName || successfulAppPayment) {
+						target := p.accounts[p.rules.RepaymentAccountAliases[productName][targetName]]
+						if target != nil && target.Category.IsLiability() && target.Currency == "CNY" {
+							data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = targetName
+							data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = target.Name
+						}
+					}
 				} else {
 					log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because product name (\"%s\") is unknown", rowId, productName)
 					return nil, false, nil
@@ -251,6 +258,10 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 		} else {
 			data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
 			data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = ""
+			if account := p.expensePaymentAlias(relatedAccountName); account != nil {
+				data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = relatedAccountName
+				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = account.Name
+			}
 		}
 	}
 
@@ -347,6 +358,21 @@ func (p *alipayTransactionDataRowParser) accountAlias(name string) string {
 		return target
 	}
 	return p.rules.AccountAliases[name]
+}
+
+func (p *alipayTransactionDataRowParser) expensePaymentAlias(method string) *models.Account {
+	if p.accounts[method] != nil || p.rules.PaymentAliases[method] != "" {
+		return nil
+	}
+	for _, alias := range p.rules.ExpensePaymentAliases {
+		if alias.Method.MatchString(method) {
+			if account := p.accounts[alias.Account]; account != nil {
+				return account
+			}
+			return p.paymentAccount(alias.Account)
+		}
+	}
+	return nil
 }
 
 func (p *alipayTransactionDataRowParser) paymentAccount(method string) *models.Account {

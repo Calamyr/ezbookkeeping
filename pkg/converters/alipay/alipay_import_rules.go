@@ -21,11 +21,18 @@ type alipayLoanDisbursementRule struct {
 	BankProducts    []string `json:"bankProducts"`
 }
 
+type alipayExpensePaymentAlias struct {
+	Method  *regexp.Regexp `json:"method"`
+	Account string         `json:"account"`
+}
+
 type alipayImportRules struct {
 	alipayImportRuleOverrides
 	AccountAliases                 map[string]string            `json:"accountAliases"`
 	FallbackAccountAliases         map[string]string            `json:"fallbackAccountAliases"`
 	FallbackPaymentAliases         map[string]string            `json:"fallbackPaymentAliases"`
+	ExpensePaymentAliases          []alipayExpensePaymentAlias  `json:"expensePaymentAliases"`
+	RepaymentAccountAliases        map[string]map[string]string `json:"repaymentAccountAliases"`
 	StandalonePaymentMethods       []string                     `json:"standalonePaymentMethods"`
 	CombinedPaymentAccounts        []string                     `json:"combinedPaymentAccounts"`
 	Products                       map[string]string            `json:"products"`

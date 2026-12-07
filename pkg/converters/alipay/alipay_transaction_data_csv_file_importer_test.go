@@ -234,6 +234,10 @@ func TestAlipayCsvFileImporterParseImportedData_CreditCardRepayment(t *testing.T
 		omitBalance bool
 	}{
 		{"only credit card despite same-name savings", "示例甲银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 2, false},
+		{"automatic repayment to only credit card", "示例甲银行,信用卡自动还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 2, false},
+		{"automatic repayment marked transaction successful", "示例甲银行,信用卡自动还款,不计收支,余额,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 2, false},
+		{"automatic repayment marked payment successful", "示例甲银行,信用卡自动还款,不计收支,余额,支付成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 2, false},
+		{"automatic repayment with two cards", "示例乙银行,信用卡自动还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
 		{"fall back to Alipay wallet", "示例甲银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 7, 2, true},
 		{"two cards", "示例乙银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
 		{"two cards including bare issuer", "示例丁银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
@@ -283,6 +287,8 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 	const fundCompany = "天弘基金管理有限公司"
 	const card = "示例银行信用卡(1234)"
 	const debitCard = "示例银行储蓄卡(1357)"
+	const threeFundingSources = debitCard + "&余额&余额宝"
+	const twoFundingSources = "余额&余额宝"
 	user := &models.User{Uid: 1, DefaultCurrency: "CNY", Language: "en"}
 	ledger := []models.Account{
 		{AccountId: 1, Name: "支付宝余额", Category: models.ACCOUNT_CATEGORY_VIRTUAL},
@@ -302,6 +308,15 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 		{"wallet income", "示例付款人,红包,收入,支付宝,交易成功", models.TRANSACTION_DB_TYPE_INCOME, "支付宝", "", 1, 0},
 		{"implicit wallet income in English", "示例付款人,红包,收入,,交易成功", models.TRANSACTION_DB_TYPE_INCOME, "Alipay", "", 1, 0},
 		{"balance expense", "示例商户,日用品,支出,余额,交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, "余额", "", 1, 0},
+		{"red packet as sole payment account", "示例商户,日用品,支出,红包,交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, "红包", "", 1, 0},
+		{"three funding sources without subtotals", "示例商户,日用品,支出," + threeFundingSources + ",交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, threeFundingSources, "", 0, 0},
+		{"two funding sources without subtotals", "示例商户,日用品,支出," + twoFundingSources + ",交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, twoFundingSources, "", 0, 0},
+		{"three funding sources to known destination", card + ",普通转账,不计收支," + threeFundingSources + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, threeFundingSources, card, 0, 4},
+		{"two funding sources to known destination", debitCard + ",普通转账,不计收支," + twoFundingSources + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, twoFundingSources, debitCard, 0, 5},
+		{"wallet top up from the stated debit card", "示例收款人,充值-普通充值,不计收支," + debitCard + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, debitCard, "Alipay", 5, 1},
+		{"wallet top up without a funding account", "示例收款人,充值-普通充值,不计收支,,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "", "Alipay", 0, 1},
+		{"quick withdrawal to the stated debit card", "示例收款人,提现-快速提现,不计收支," + debitCard + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "Alipay", debitCard, 1, 5},
+		{"quick withdrawal without receiving account details", ",提现-快速提现,不计收支,,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "Alipay", "", 1, 0},
 		{"Huabei expense", "示例商户,日用品,支出,蚂蚁花呗,交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, "蚂蚁花呗", "", 3, 0},
 		{"wallet to investment", fundCompany + ",普通转入,不计收支,余额&红包,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, "余额&红包", fundCompany, 1, 2},
 		{"investment to wallet", "余额,普通转账,不计收支," + fundCompany + ",交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, fundCompany, "余额", 2, 1},
@@ -356,6 +371,34 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 	}
 }
 
+func TestAlipayCsvFileImporterParseImportedData_RedPacketOutsidePaymentMethod(t *testing.T) {
+	const accountName = "示例银行信用卡(1234)"
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,收/支,收/付款方式,交易状态,交易对方,商品说明,交易分类,备注\n"
+	const prefix = "2000-01-01 00:00:00,3.21,支出," + accountName + ",交易成功,"
+	rows := prefix + "红包,模拟商品,模拟分类,模拟备注\n" +
+		prefix + "模拟商户,模拟商品,模拟分类,红包\n" +
+		prefix + "模拟商户,模拟商品,红包,模拟备注\n"
+	data, err := simplifiedchinese.GB18030.NewEncoder().String(header + rows)
+	require.NoError(t, err)
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	accounts := map[string]*models.Account{
+		accountName: {AccountId: 1, Name: accountName, Type: models.ACCOUNT_TYPE_SINGLE_ACCOUNT, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Currency: "CNY"},
+		"支付宝余额":     {AccountId: 2, Name: "支付宝余额", Type: models.ACCOUNT_TYPE_SINGLE_ACCOUNT, Category: models.ACCOUNT_CATEGORY_VIRTUAL, Currency: "CNY"},
+	}
+	transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, accounts, nil, nil, nil, nil)
+	require.NoError(t, err)
+	require.Len(t, transactions, 3)
+	for _, transaction := range transactions {
+		assert.Equal(t, accountName, transaction.OriginalSourceAccountName)
+		assert.Equal(t, int64(1), transaction.AccountId)
+		assert.Equal(t, int64(321), transaction.Amount)
+	}
+	assert.Equal(t, "红包", transactions[1].Comment)
+	assert.Equal(t, "红包", transactions[2].OriginalCategoryName)
+}
+
 func TestAlipayCsvFileImporterParseImportedData_PaymentWithDiscount(t *testing.T) {
 	const header = "------------------------------------------------------------------------------------\n" +
 		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
@@ -373,6 +416,7 @@ func TestAlipayCsvFileImporterParseImportedData_PaymentWithDiscount(t *testing.T
 		accountID int64
 	}{
 		{firstCard + "&奖励金抵扣", 1},
+		{firstCard + "&订单优惠", 1},
 		{secondCard + "&商家折扣", 2},
 		{secondCard + "&红包&商家折扣", 2},
 		{"花呗&红包", 3},

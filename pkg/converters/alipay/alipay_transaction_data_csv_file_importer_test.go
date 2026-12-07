@@ -343,6 +343,64 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 	}
 }
 
+func TestAlipayCsvFileImporterParseImportedData_YuebaoWithdrawalToBankCard(t *testing.T) {
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
+	const bank = "示例银行"
+	const firstCard = bank + "储蓄卡(1234)"
+	const secondCard = bank + "储蓄卡(5678)"
+	const unknownCard = bank + "储蓄卡(9999)"
+	const creditCard = bank + "信用卡(1234)"
+	const withdrawal = "余额宝-转出到银行卡"
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	ledger := []models.Account{
+		{AccountId: 1, Name: "余额宝", Category: models.ACCOUNT_CATEGORY_INVESTMENT},
+		{AccountId: 2, Name: firstCard, Category: models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT},
+		{AccountId: 3, Name: secondCard, Category: models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT},
+		{AccountId: 4, Name: creditCard, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
+		{AccountId: 5, Name: bank, Category: models.ACCOUNT_CATEGORY_SAVINGS_ACCOUNT},
+	}
+	tests := []struct {
+		name, product, paymentMethod string
+		source, destination          string
+		sourceID, destinationID      int64
+	}{
+		{"first debit card despite same suffix on a credit card", withdrawal, firstCard, "余额宝", firstCard, 1, 2},
+		{"second debit card", withdrawal, secondCard, "余额宝", secondCard, 1, 3},
+		{"unknown card number", withdrawal, unknownCard, "余额宝", unknownCard, 1, 0},
+		{"payment method is a credit card", withdrawal, creditCard, "余额宝", creditCard, 1, 0},
+		{"missing card details despite exact bank account", withdrawal, "", "余额宝", bank, 1, 0},
+		{"payment method placeholder", withdrawal, "/", "余额宝", bank, 1, 0},
+		{"payment method names only the source", withdrawal, "余额宝", "余额宝", bank, 1, 0},
+		{"ordinary transfer out", "普通转出", firstCard, firstCard, bank, 2, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			accounts := make(map[string]*models.Account, len(ledger))
+			for _, account := range ledger {
+				account.Type = models.ACCOUNT_TYPE_SINGLE_ACCOUNT
+				account.Currency = "CNY"
+				accounts[account.Name] = &account
+			}
+			record := "2024-02-11 09:12:30,12.34," + bank + "," + tt.product + ",不计收支," + tt.paymentMethod + ",交易成功\n"
+			data, err := simplifiedchinese.GB18030.NewEncoder().String(header + record)
+			require.NoError(t, err)
+			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, accounts, nil, nil, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, transactions, 1)
+			transaction := transactions[0]
+			assert.Equal(t, models.TRANSACTION_DB_TYPE_TRANSFER_OUT, transaction.Type)
+			assert.Equal(t, tt.source, transaction.OriginalSourceAccountName)
+			assert.Equal(t, tt.destination, transaction.OriginalDestinationAccountName)
+			assert.Equal(t, tt.sourceID, transaction.AccountId)
+			assert.Equal(t, tt.destinationID, transaction.RelatedAccountId)
+			assert.Equal(t, int64(1234), transaction.Amount)
+			assert.Equal(t, int64(1234), transaction.RelatedAccountAmount)
+		})
+	}
+}
+
 func TestAlipayCsvFileImporterParseImportedData_ParseInvestmentRefundTransaction(t *testing.T) {
 	importer := AlipayAppTransactionDataCsvFileImporter
 	context := core.NewNullContext()

@@ -39,6 +39,7 @@ const alipayBalanceAccountName = "支付宝余额"
 const alipayYuebaoAccountName = "余额宝"
 
 var alipayBankCardName = regexp.MustCompile(`^(.+银行)\s*(?:信用卡)?\s*(?:\([0-9]{4}\)|（[0-9]{4}）)?$`)
+var alipayCardLastFour = regexp.MustCompile(`(?:\([0-9]{4}\)|（[0-9]{4}）)$`)
 
 // alipayTransactionDataRowParser defines the structure of alipay transaction data row parser
 type alipayTransactionDataRowParser struct {
@@ -161,6 +162,10 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 			if jiebeiDestination != "" {
 				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayJiebeiAccountName
 				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = jiebeiDestination
+			} else if p.columns.relatedAccountColumnName != "" && productName == "余额宝-转出到银行卡" &&
+				(statusName == alipayTransactionDataStatusSuccessName || statusName == alipayTransactionDataStatusPaymentSuccessName) {
+				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayYuebaoAccountName
+				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME], data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = p.yuebaoWithdrawalDestination(relatedAccountName, targetName)
 			} else if statusName == alipayTransactionDataStatusRefundSuccessName {
 				if len(productName) > len(alipayTransactionDataProductNamePurchaseInvestmentText) && strings.Index(productName, alipayTransactionDataProductNamePurchaseInvestmentText) == len(productName)-len(alipayTransactionDataProductNamePurchaseInvestmentText) { // purchase investment
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
@@ -234,6 +239,22 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 		p.resolveAccountAlias(data, datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME, walletName)
 	}
 	return data, true, nil
+}
+
+func (p *alipayTransactionDataRowParser) yuebaoWithdrawalDestination(channel, counterparty string) (name, originalName string) {
+	// Only the payment method identifies the receiving card. The counterparty may be the bank itself.
+	if channel == "" || channel == "/" || channel == "-" || channel == alipayYuebaoAccountName {
+		return "", counterparty
+	}
+	card := p.accounts[channel]
+	if card == nil || !alipayCardLastFour.MatchString(channel) ||
+		(card.Category != models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT && card.Category != models.ACCOUNT_CATEGORY_SAVINGS_ACCOUNT) {
+		return "", channel
+	}
+	if source := p.accounts[alipayYuebaoAccountName]; source != nil && (source.AccountId == card.AccountId || source.Currency != card.Currency) {
+		return "", channel
+	}
+	return card.Name, channel
 }
 
 func (p *alipayTransactionDataRowParser) accountAlias(name string) string {

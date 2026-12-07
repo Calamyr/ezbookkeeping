@@ -114,11 +114,24 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 
 	localeTextItems := locales.GetLocaleTextItems(locale)
 	walletName := localeTextItems.DataConverterTextItems.Alipay
+	productName := dataRow.GetData(p.columns.productNameColumnName)
+	successfulAppPayment := p.columns.relatedAccountColumnName != "" && (statusName == alipayTransactionDataStatusSuccessName || statusName == alipayTransactionDataStatusPaymentSuccessName)
 
 	if p.hasOriginalColumn(p.columns.typeColumnName) {
 		data[datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE] = typeName
 
-		if typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] {
+		if successfulAppPayment && productName == "余额宝-单次转入" && typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_EXPENSE] {
+			funding := p.paymentAccount(relatedAccountName)
+			if funding == nil {
+				funding = p.accounts[relatedAccountName]
+			}
+			if funding == nil && (relatedAccountName == alipayBalanceAccountName || p.accountAlias(relatedAccountName) == alipayBalanceAccountName) {
+				funding = p.balanceWallet(walletName)
+			}
+			setAlipayTransferAccounts(data, funding, relatedAccountName, p.accounts[alipayYuebaoAccountName], alipayYuebaoAccountName)
+		} else if successfulAppPayment && productName == "余额宝-转出到余额" && typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
+			setAlipayTransferAccounts(data, p.accounts[alipayYuebaoAccountName], alipayYuebaoAccountName, p.balanceWallet(walletName), alipayBalanceAccountName)
+		} else if typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] {
 			if statusName == alipayTransactionDataStatusClosedName || statusName == alipayTransactionDataStatusClosedName2 {
 				log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because income transaction is closed", rowId)
 				return nil, false, nil
@@ -127,12 +140,11 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 			if statusName == alipayTransactionDataStatusSuccessName {
 				source := walletName
 				if p.columns.relatedAccountColumnName != "" {
-					product := dataRow.GetData(p.columns.productNameColumnName)
 					switch {
-					case relatedAccountName == alipayYuebaoAccountName || (strings.HasPrefix(product, alipayYuebaoAccountName+"-") && strings.HasSuffix(product, alipayTransactionDataProductNameEarningText)):
+					case relatedAccountName == alipayYuebaoAccountName || (strings.HasPrefix(productName, alipayYuebaoAccountName+"-") && strings.HasSuffix(productName, alipayTransactionDataProductNameEarningText)):
 						data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = relatedAccountName
 						source = alipayYuebaoAccountName
-					case p.accountAlias(relatedAccountName) != "" || relatedAccountName == alipayBalanceAccountName || strings.Contains(relatedAccountName, "&"):
+					case p.accountAlias(relatedAccountName) != "" || relatedAccountName == alipayBalanceAccountName || relatedAccountName == "花呗分期" || strings.Contains(relatedAccountName, "&"):
 						source = relatedAccountName
 					}
 				}
@@ -149,21 +161,15 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 			}
 
 			targetName := ""
-			productName := ""
 
 			if p.hasOriginalColumn(p.columns.targetNameColumnName) {
 				targetName = dataRow.GetData(p.columns.targetNameColumnName)
 			}
 
-			if p.hasOriginalColumn(p.columns.productNameColumnName) {
-				productName = dataRow.GetData(p.columns.productNameColumnName)
-			}
-
 			if jiebeiDestination != "" {
 				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayJiebeiAccountName
 				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = jiebeiDestination
-			} else if p.columns.relatedAccountColumnName != "" && productName == "余额宝-转出到银行卡" &&
-				(statusName == alipayTransactionDataStatusSuccessName || statusName == alipayTransactionDataStatusPaymentSuccessName) {
+			} else if successfulAppPayment && productName == "余额宝-转出到银行卡" {
 				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayYuebaoAccountName
 				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME], data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = p.yuebaoWithdrawalDestination(relatedAccountName, targetName)
 			} else if statusName == alipayTransactionDataStatusRefundSuccessName {
@@ -242,6 +248,35 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	return data, true, nil
 }
 
+func setAlipayTransferAccounts(data map[datatable.TransactionDataTableColumn]string, source *models.Account, sourceName string, destination *models.Account, destinationName string) {
+	data[datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE] = alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER]
+	data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = sourceName
+	data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = destinationName
+	if destination != nil {
+		data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = destination.Name
+	}
+	if source != nil && (destination == nil || source.AccountId != destination.AccountId) {
+		data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = source.Name
+	}
+}
+
+func (p *alipayTransactionDataRowParser) balanceWallet(walletName string) *models.Account {
+	if wallet := p.accounts[alipayBalanceAccountName]; wallet != nil {
+		return wallet
+	}
+	// Without the canonical wallet, only a single distinct legacy account is unambiguous.
+	var wallet *models.Account
+	for _, label := range []string{"余额", "支付宝", walletName} {
+		if candidate := p.accounts[label]; candidate != nil {
+			if wallet != nil && wallet.AccountId != candidate.AccountId {
+				return nil
+			}
+			wallet = candidate
+		}
+	}
+	return wallet
+}
+
 func (p *alipayTransactionDataRowParser) yuebaoWithdrawalDestination(channel, counterparty string) (name, originalName string) {
 	// Only the payment method identifies the receiving card. The counterparty may be the bank itself.
 	if channel == "" || channel == "/" || channel == "-" || channel == alipayYuebaoAccountName {
@@ -278,17 +313,25 @@ func (p *alipayTransactionDataRowParser) paymentAccount(method string) *models.A
 		return account
 	}
 	primary, discounts, combined := strings.Cut(method, "&")
+	if combined {
+		for _, discount := range strings.Split(discounts, "&") {
+			switch strings.TrimSpace(discount) {
+			case "红包", "奖励金抵扣", "商家折扣", "优惠", "奖励金", "商家代金券", "口碑随机立减", "口碑立减", "基金份额红包", "现金抵价券", "每周二权益日立减":
+			default:
+				return nil
+			}
+		}
+		primary = strings.TrimSpace(primary)
+	}
+	if primary == "花呗分期" {
+		if installment := p.accounts[primary]; installment != nil {
+			return installment
+		}
+		return p.accounts["花呗"]
+	}
 	if !combined {
 		return nil
 	}
-	for _, discount := range strings.Split(discounts, "&") {
-		switch strings.TrimSpace(discount) {
-		case "红包", "奖励金抵扣", "商家折扣":
-		default:
-			return nil
-		}
-	}
-	primary = strings.TrimSpace(primary)
 	switch primary {
 	case "支付宝", "余额", alipayBalanceAccountName, "花呗", "蚂蚁花呗", alipayYuebaoAccountName:
 		if account := p.accounts[p.accountAlias(primary)]; account != nil {

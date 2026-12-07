@@ -79,6 +79,12 @@ func (c *alipayTransactionDataCsvFileImporter) ParseImportedData(ctx core.Contex
 	}
 
 	transactionRowParser := createAlipayTransactionDataRowParser(c.originalColumnNames, dataTable.HeaderColumnNames(), accountMap)
+	if c.originalColumnNames.relatedAccountColumnName != "" {
+		transactionRowParser, err = withLocalTransferOverrides(transactionRowParser, user.Uid, c.originalColumnNames, accountMap)
+		if err != nil {
+			return nil, nil, nil, nil, nil, nil, err
+		}
+	}
 	transactionDataTable := datatable.CreateNewTransactionDataTableFromCommonDataTable(commonDataTable, alipayTransactionSupportedColumns, transactionRowParser)
 	dataTableImporter := converter.CreateNewSimpleImporterWithTypeNameMapping(alipayTransactionTypeNameMapping)
 

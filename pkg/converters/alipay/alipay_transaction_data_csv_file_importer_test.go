@@ -900,6 +900,54 @@ func TestAlipayCsvFileImporterParseImportedData_ParseDescription(t *testing.T) {
 	assert.Equal(t, "test", allNewTransactions[0].Comment)
 }
 
+func TestAlipayCsvFileImporterParseImportedData_AuctionDepositHold(t *testing.T) {
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
+	const hold = "淘宝商品拍卖-冻结-模拟拍品保证金"
+	const release = "淘宝商品拍卖-解冻-模拟拍品保证金"
+	const deduction = "淘宝商品拍卖-保证金扣款"
+	const prefix = "2000-01-01 00:00:00,8.02,模拟平台,"
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	parse := func(t *testing.T, rows string) (models.ImportedTransactionSlice, error) {
+		t.Helper()
+		data, err := simplifiedchinese.GB18030.NewEncoder().String(header + rows)
+		require.NoError(t, err)
+		transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, nil, nil, nil, nil, nil)
+		return transactions, err
+	}
+
+	t.Run("skip holds and releases while keeping actual expenses", func(t *testing.T) {
+		rows := prefix + hold + ",不计收支,余额,冻结成功\n" +
+			prefix + release + ",不计收支,余额,解冻成功\n" +
+			"2000-01-01 00:01:00,13.71,模拟商户,模拟消费,支出,余额,交易成功\n" +
+			"2000-01-01 00:02:00,8.02,模拟平台," + deduction + ",支出,余额,支付成功\n"
+		transactions, err := parse(t, rows)
+		require.NoError(t, err)
+		require.Len(t, transactions, 2)
+		for _, transaction := range transactions {
+			assert.Equal(t, models.TRANSACTION_DB_TYPE_EXPENSE, transaction.Type)
+		}
+		assert.Equal(t, "模拟消费", transactions[0].Comment)
+		assert.Equal(t, int64(1371), transactions[0].Amount)
+		assert.Equal(t, deduction, transactions[1].Comment)
+		assert.Equal(t, int64(802), transactions[1].Amount)
+	})
+
+	for _, invalid := range []string{
+		"无关业务冻结,不计收支,余额,冻结成功",
+		hold + ",支出,余额,冻结成功",
+		release + ",收入,余额,解冻成功",
+		hold + ",不计收支,余额,解冻成功",
+		release + ",不计收支,余额,冻结成功",
+	} {
+		t.Run(invalid, func(t *testing.T) {
+			_, err := parse(t, prefix+invalid+"\n")
+			require.EqualError(t, err, errs.ErrTransactionTypeInvalid.Message)
+		})
+	}
+}
+
 func TestAlipayCsvFileImporterParseImportedData_SkipClosedIncomeOrTransferTransaction(t *testing.T) {
 	importer := AlipayWebTransactionDataCsvFileImporter
 	context := core.NewNullContext()

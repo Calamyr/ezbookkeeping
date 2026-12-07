@@ -12,14 +12,23 @@ type alipayImportRuleOverrides struct {
 	DiscountSuffixes []string          `json:"discountSuffixes"`
 }
 
+type alipayLoanDisbursementRule struct {
+	SourceAccount   string   `json:"sourceAccount"`
+	Counterparties  []string `json:"counterparties"`
+	BalanceProducts []string `json:"balanceProducts"`
+	BalanceMethods  []string `json:"balanceMethods"`
+	BankProducts    []string `json:"bankProducts"`
+}
+
 type alipayImportRules struct {
 	alipayImportRuleOverrides
-	AccountAliases           map[string]string `json:"accountAliases"`
-	FallbackAccountAliases   map[string]string `json:"fallbackAccountAliases"`
-	FallbackPaymentAliases   map[string]string `json:"fallbackPaymentAliases"`
-	StandalonePaymentMethods []string          `json:"standalonePaymentMethods"`
-	CombinedPaymentAccounts  []string          `json:"combinedPaymentAccounts"`
-	Products                 map[string]string `json:"products"`
+	AccountAliases           map[string]string            `json:"accountAliases"`
+	FallbackAccountAliases   map[string]string            `json:"fallbackAccountAliases"`
+	FallbackPaymentAliases   map[string]string            `json:"fallbackPaymentAliases"`
+	StandalonePaymentMethods []string                     `json:"standalonePaymentMethods"`
+	CombinedPaymentAccounts  []string                     `json:"combinedPaymentAccounts"`
+	Products                 map[string]string            `json:"products"`
+	LoanDisbursements        []alipayLoanDisbursementRule `json:"loanDisbursements"`
 }
 
 //go:embed alipay_import_rules.json

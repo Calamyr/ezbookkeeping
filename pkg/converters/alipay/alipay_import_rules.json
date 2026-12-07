@@ -14,6 +14,21 @@
     "口碑随机立减", "口碑立减", "基金份额红包", "现金抵价券", "每周二权益日立减"
   ],
   "combinedPaymentAccounts": ["支付宝", "余额", "支付宝余额", "花呗", "蚂蚁花呗", "余额宝"],
+  "loanDisbursements": [
+    {
+      "sourceAccount": "蚂蚁借呗",
+      "counterparties": ["蚂蚁借呗", "借呗"],
+      "balanceProducts": ["蚂蚁借呗放款至余额", "借呗放款至余额"],
+      "balanceMethods": ["余额", "支付宝余额"],
+      "bankProducts": ["蚂蚁借呗放款至银行卡", "借呗放款至银行卡"]
+    },
+    {
+      "sourceAccount": "备用金",
+      "counterparties": ["备用金"],
+      "balanceProducts": ["备用金取出至余额"],
+      "balanceMethods": ["", "余额", "支付宝余额"]
+    }
+  ],
   "products": {
     "信用卡还款": "creditCardRepayment",
     "信用卡自动还款": "creditCardRepayment",

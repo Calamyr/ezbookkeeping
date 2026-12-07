@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 
@@ -142,6 +143,49 @@ func TestAlipayCsvFileImporterParseImportedData_ParseRefundTransaction(t *testin
 	assert.Equal(t, int64(-12), allNewTransactions[0].Amount)
 	assert.Equal(t, "", allNewTransactions[0].OriginalSourceAccountName)
 	assert.Equal(t, "", allNewTransactions[0].OriginalCategoryName)
+}
+
+func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testing.T) {
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,交易分类,备注,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
+	const recordPrefix = "2024-02-10 09:12:30,42.75,信用借还,测试备注,"
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+
+	tests := []struct {
+		name      string
+		fields    string
+		wantError string
+	}{
+		{"loan to balance", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款成功", ""},
+		{"short lender name", "借呗,借呗放款至余额,不计收支,支付宝余额,放款成功", ""},
+		{"unrelated lender", "其他机构,蚂蚁借呗放款至余额,不计收支,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
+		{"disbursement to bank", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
+		{"bank payment method", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,银行卡,放款成功", errs.ErrTransactionTypeInvalid.Message},
+		{"income instead of transfer", "蚂蚁借呗,蚂蚁借呗放款至余额,收入,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
+		{"unrecognized status", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款失败", errs.ErrTransactionTypeInvalid.Message},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data, err := simplifiedchinese.GB18030.NewEncoder().String(header + recordPrefix + tt.fields + "\n")
+			require.NoError(t, err)
+			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, nil, nil, nil, nil, nil)
+			if tt.wantError != "" {
+				require.EqualError(t, err, tt.wantError)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, transactions, 1)
+			transaction := transactions[0]
+			assert.Equal(t, models.TRANSACTION_DB_TYPE_TRANSFER_OUT, transaction.Type)
+			assert.Equal(t, "蚂蚁借呗", transaction.OriginalSourceAccountName)
+			assert.Equal(t, "支付宝余额", transaction.OriginalDestinationAccountName)
+			assert.Equal(t, int64(4275), transaction.Amount)
+			assert.Equal(t, int64(4275), transaction.RelatedAccountAmount)
+			assert.Equal(t, "信用借还", transaction.OriginalCategoryName)
+			assert.Equal(t, "测试备注", transaction.Comment)
+		})
+	}
 }
 
 func TestAlipayCsvFileImporterParseImportedData_ParseInvestmentRefundTransaction(t *testing.T) {

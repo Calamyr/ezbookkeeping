@@ -80,7 +80,7 @@
                             <span>{{ tt('Transfer') }}</span>
                         </v-tab>
                         <v-tab :value="TransactionType.ModifyBalance" v-if="type === TransactionEditPageType.Transaction && transaction.type === TransactionType.ModifyBalance">
-                            <span>{{ tt('Modify Balance') }}</span>
+                            <span>{{ tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance') }}</span>
                         </v-tab>
                     </v-tabs>
                 </div>

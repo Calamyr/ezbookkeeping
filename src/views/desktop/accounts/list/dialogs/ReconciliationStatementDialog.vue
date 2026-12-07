@@ -203,7 +203,7 @@
                                       v-if="item.category && item.category?.color"></ItemIcon>
                             <v-icon size="24" :icon="mdiPencilBoxOutline" v-else-if="!item.category || !item.category?.color" />
                             <span class="ms-1" v-if="item.type === TransactionType.ModifyBalance">
-                                {{ tt('Modify Balance') }}
+                                {{ tt(item.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance') }}
                             </span>
                             <span class="ms-1" v-else-if="item.type !== TransactionType.ModifyBalance && item.category">
                                 {{ item.category?.name }}

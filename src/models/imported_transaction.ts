@@ -4,6 +4,7 @@ import { TRANSACTION_MAX_COMMENT_LENGTH } from '@/consts/transaction.ts';
 import type { TransactionCreateRequest, TransactionGeoLocationResponse } from './transaction.ts';
 
 export class ImportTransaction implements ImportTransactionResponse {
+    public balanceAdjustment?: boolean;
     public type: number;
     public categoryId: string;
     public originalCategoryName: string;
@@ -31,6 +32,7 @@ export class ImportTransaction implements ImportTransactionResponse {
 
     private constructor(response: ImportTransactionResponse, index: number) {
         this.type = response.type;
+        this.balanceAdjustment = response.balanceAdjustment;
         this.categoryId = response.categoryId;
         this.originalCategoryName = response.originalCategoryName;
         this.time = response.time;
@@ -59,6 +61,7 @@ export class ImportTransaction implements ImportTransactionResponse {
     public toCreateRequest(): TransactionCreateRequest {
         return {
             type: this.type,
+            balanceAdjustment: this.balanceAdjustment,
             categoryId: this.categoryId,
             time: this.time,
             utcOffset: this.utcOffset,
@@ -127,6 +130,7 @@ export interface ImportTransactionRequestItem {
 }
 
 export interface ImportTransactionResponse {
+    readonly balanceAdjustment?: boolean;
     readonly type: number;
     readonly categoryId: string;
     readonly originalCategoryName: string;

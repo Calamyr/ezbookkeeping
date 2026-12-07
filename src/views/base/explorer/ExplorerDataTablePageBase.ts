@@ -149,7 +149,7 @@ export function useExplorerDataTablePageBase() {
 
     function getDisplayTransactionType(transaction: TransactionInsightDataItem): string {
         if (transaction.type === TransactionType.ModifyBalance) {
-            return tt('Modify Balance');
+            return tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
         } else if (transaction.type === TransactionType.Income) {
             return tt('Income');
         } else if (transaction.type === TransactionType.Expense) {

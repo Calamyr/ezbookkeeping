@@ -140,6 +140,20 @@ type AccountModifyRequest struct {
 	ClientSessionId         string                  `json:"clientSessionId"`
 }
 
+// AccountAdjustBalanceRequest records the difference between the displayed and actual signed balances.
+type AccountAdjustBalanceRequest struct {
+	Id              int64  `json:"id,string" binding:"required,min=1"`
+	ExpectedBalance *int64 `json:"expectedBalance,string" binding:"required"`
+	ActualBalance   *int64 `json:"actualBalance,string" binding:"required"`
+	ClientSessionId string `json:"clientSessionId" binding:"required,max=128"`
+	Comment         string `json:"comment" binding:"max=255"`
+}
+
+type AccountAdjustBalanceResponse struct {
+	Balance       int64 `json:"balance,string"`
+	TransactionId int64 `json:"transactionId,string"`
+}
+
 // AccountUpdateLastReconciledTimeRequest represents all parameters of account updating last reconciled time request
 type AccountUpdateLastReconciledTimeRequest struct {
 	Id                 int64 `json:"id,string" binding:"required,min=1"`

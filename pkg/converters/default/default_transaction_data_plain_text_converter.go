@@ -18,6 +18,7 @@ const ezbookkeepingLineSeparator = "\n"
 const ezbookkeepingGeoLocationSeparator = " "
 const ezbookkeepingGeoLocationOrder = converter.TRANSACTION_GEO_LOCATION_ORDER_LONGITUDE_LATITUDE
 const ezbookkeepingTagSeparator = ";"
+const ezbookkeepingBalanceAdjustmentTypeName = "Balance Adjustment"
 
 var ezbookkeepingDataColumnNameMapping = map[datatable.TransactionDataTableColumn]string{
 	datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TIME:         "Time",
@@ -75,6 +76,7 @@ func (c *defaultTransactionDataPlainTextConverter) ToExportedContent(ctx core.Co
 		ezbookkeepingGeoLocationSeparator,
 		ezbookkeepingTagSeparator,
 	)
+	dataTableExporter.BalanceAdjustmentTypeName = ezbookkeepingBalanceAdjustmentTypeName
 
 	err := dataTableExporter.BuildExportedContent(ctx, dataTableBuilder, uid, transactions, accountMap, categoryMap, tagMap, allTagIndexes)
 
@@ -105,6 +107,7 @@ func (c *defaultTransactionDataPlainTextConverter) ParseImportedData(ctx core.Co
 		ezbookkeepingGeoLocationOrder,
 		ezbookkeepingTagSeparator,
 	)
+	dataTableImporter.BalanceAdjustmentTypeName = ezbookkeepingBalanceAdjustmentTypeName
 
 	return dataTableImporter.ParseImportedData(ctx, user, transactionDataTable, defaultTimezone, additionalOptions, accountMap, expenseCategoryMap, incomeCategoryMap, transferCategoryMap, tagMap)
 }

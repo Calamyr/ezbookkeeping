@@ -252,7 +252,7 @@
                                             <div class="item-title">
                                                 <div class="transaction-category-name no-padding">
                                                     <span v-if="transaction.type === TransactionType.ModifyBalance">
-                                                        {{ tt('Modify Balance') }}
+                                                        {{ tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance') }}
                                                     </span>
                                                         <span v-else-if="transaction.type !== TransactionType.ModifyBalance && transaction.category">
                                                         {{ transaction.category.name }}

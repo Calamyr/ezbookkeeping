@@ -547,7 +547,7 @@ const customChartTransactions = computed<CustomChartTransaction[]>(() => {
         } else if (transaction.type === TransactionType.Transfer) {
             transactionType = tt('Transfer');
         } else if (transaction.type === TransactionType.ModifyBalance) {
-            transactionType = tt('Modify Balance');
+            transactionType = tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
         } else {
             transactionType = tt('Unknown');
         }

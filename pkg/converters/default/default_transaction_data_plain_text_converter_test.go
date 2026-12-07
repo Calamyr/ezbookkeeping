@@ -1,10 +1,12 @@
 package _default
 
 import (
+	"encoding/json/v2"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/mayswind/ezbookkeeping/pkg/converters/converter"
 	"github.com/mayswind/ezbookkeeping/pkg/core"
@@ -12,6 +14,54 @@ import (
 	"github.com/mayswind/ezbookkeeping/pkg/models"
 	"github.com/mayswind/ezbookkeeping/pkg/utils"
 )
+
+func TestNativeBalanceChangesRoundTrip(t *testing.T) {
+	for name, format := range map[string]converter.TransactionDataConverter{
+		"CSV": DefaultTransactionDataCSVFileConverter,
+		"TSV": DefaultTransactionDataTSVFileConverter,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := core.NewNullContext()
+			user := &models.User{Uid: 10, DefaultCurrency: "CNY"}
+			account := &models.Account{AccountId: 2, Name: "Wallet", Currency: "CNY"}
+			rows := []*models.Transaction{
+				{Type: models.TRANSACTION_DB_TYPE_MODIFY_BALANCE, Amount: 5000, Comment: "opening"},
+				{Type: models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT, Amount: -125, Comment: "down"},
+				{Type: models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT, Amount: 275, Comment: "up"},
+			}
+			for i, row := range rows {
+				row.AccountId = account.AccountId
+				row.TransactionTime = 1725165296000 + int64(i)*1000
+				row.TimezoneUtcOffset = 480
+			}
+			data, err := format.ToExportedContent(ctx, user.Uid, rows, map[int64]*models.Account{account.AccountId: account}, nil, nil, nil)
+			require.NoError(t, err)
+			require.Contains(t, string(data), "Balance Modification")
+			require.Contains(t, string(data), "Balance Adjustment")
+			parsed, _, _, _, _, _, err := format.ParseImportedData(ctx, user, data, time.UTC, converter.DefaultImporterOptions, map[string]*models.Account{account.Name: account}, nil, nil, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, parsed, len(rows))
+			for i, original := range rows {
+				require.Equal(t, original.Type, parsed[i].Type)
+				preview := parsed[i].ToImportTransactionResponse()
+				require.NotNil(t, preview)
+				require.Equal(t, models.TRANSACTION_TYPE_MODIFY_BALANCE, preview.Type)
+				require.Equal(t, original.Type == models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT, preview.BalanceAdjustment)
+				require.Equal(t, original.Amount, preview.SourceAmount)
+				require.Equal(t, original.AccountId, preview.SourceAccountId)
+				require.Equal(t, original.Comment, preview.Comment)
+				require.Equal(t, original.TransactionTime, parsed[i].TransactionTime)
+				require.Equal(t, original.TimezoneUtcOffset, preview.UtcOffset)
+				jsonData, err := json.Marshal(preview)
+				require.NoError(t, err)
+				var input models.TransactionImportItem
+				require.NoError(t, json.Unmarshal(jsonData, &input))
+				require.Equal(t, preview.BalanceAdjustment, input.BalanceAdjustment)
+				require.Equal(t, original.Amount, input.SourceAmount)
+			}
+		})
+	}
+}
 
 func TestDefaultTransactionDataCSVFileConverterToExportedContent(t *testing.T) {
 	exporter := DefaultTransactionDataCSVFileConverter

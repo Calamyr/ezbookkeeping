@@ -730,7 +730,7 @@ func (l *UserDataCli) CheckTransactionAndAccount(c *core.CliContext, username st
 			balance = 0
 		}
 
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if transaction.Type.IsBalanceChange() {
 			balance = balance + transaction.RelatedAccountAmount
 		} else if transaction.Type == models.TRANSACTION_DB_TYPE_INCOME {
 			balance = balance + transaction.Amount
@@ -1106,7 +1106,7 @@ func (l *UserDataCli) checkTransactionAccount(c *core.CliContext, transaction *m
 }
 
 func (l *UserDataCli) checkTransactionCategory(c *core.CliContext, transaction *models.Transaction, categoryMap map[int64]*models.TransactionCategory) error {
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if transaction.Type.IsBalanceChange() {
 		if transaction.CategoryId > 0 {
 			log.CliErrorf(c, "[user_data.checkTransactionCategory] transaction \"id:%d\" is balance modification transaction, but has category \"id:%d\"", transaction.TransactionId, transaction.CategoryId)
 			return errs.ErrBalanceModificationTransactionCannotSetCategory

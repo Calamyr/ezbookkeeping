@@ -153,7 +153,7 @@
                           v-if="item.secondaryCategory?.color"></ItemIcon>
                 <v-icon size="24" :icon="mdiPencilBoxOutline" v-else-if="!item.secondaryCategory || !item.secondaryCategory?.color" />
                 <span class="ms-1" v-if="item.type === TransactionType.ModifyBalance">
-                    {{ tt('Modify Balance') }}
+                    {{ tt(item.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance') }}
                 </span>
                 <span class="ms-1" v-else-if="item.type !== TransactionType.ModifyBalance && item.secondaryCategory">
                     {{ item.secondaryCategory?.name }}
@@ -330,7 +330,7 @@ function buildExportResults(): { headers: string[], data: string[][] } | undefin
                 let displayAccountName = transaction.sourceAccountName;
 
                 if (transaction.type === TransactionType.ModifyBalance) {
-                    categoryName = tt('Modify Balance');
+                    categoryName = tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
                 } else if (transaction.type === TransactionType.Transfer && transaction.sourceAccount?.id !== transaction.destinationAccount?.id && getDisplaySourceAmount(transaction) !== getDisplayDestinationAmount(transaction)) {
                     displayAmount = displayAmount + ' → ' + formatAmountToWesternArabicNumeralsWithoutDigitGrouping(parseBigDecimal(transaction.destinationAmount), transaction.destinationAccount?.currency);
                 }

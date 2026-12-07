@@ -963,6 +963,15 @@ export const useAccountsStore = defineStore('accounts', () => {
         return loadingPromise;
     }
 
+    async function refreshAccountBalances(): Promise<void> {
+        // A request started before the correction may still return the old balances.
+        if (loadingPromise) {
+            await loadingPromise.catch(() => undefined);
+        }
+        updateAccountListInvalidState(true);
+        await loadAllAccounts({ force: false });
+    }
+
     function getAccount({ accountId }: { accountId: string }): Promise<Account> {
         return new Promise((resolve, reject) => {
             services.getAccount({
@@ -1294,6 +1303,7 @@ export const useAccountsStore = defineStore('accounts', () => {
         hasAccount,
         hasVisibleSubAccount,
         loadAllAccounts,
+        refreshAccountBalances,
         getAccount,
         saveAccount,
         updateAccountLastReconciledTime,

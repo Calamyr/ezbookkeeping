@@ -39,6 +39,8 @@ import type {
     AccountCreateRequest,
     AccountModifyRequest,
     AccountUpdateLastReconciledTimeRequest,
+    AccountBalanceAdjustmentRequest,
+    AccountBalanceAdjustmentResponse,
     AccountInfoResponse,
     AccountHideRequest,
     AccountMoveRequest,
@@ -552,6 +554,9 @@ export default {
     },
     updateAccountLastReconciledTime: (req: AccountUpdateLastReconciledTimeRequest): ApiResponsePromise<boolean> => {
         return axios.post<ApiResponse<boolean>>('v1/accounts/update/last_reconciled_time.json', req);
+    },
+    adjustAccountBalance: (req: AccountBalanceAdjustmentRequest): ApiResponsePromise<AccountBalanceAdjustmentResponse> => {
+        return axios.post<ApiResponse<AccountBalanceAdjustmentResponse>>('v1/accounts/adjust_balance.json', req);
     },
     hideAccount: (req: AccountHideRequest): ApiResponsePromise<boolean> => {
         return axios.post<ApiResponse<boolean>>('v1/accounts/hide.json', req);

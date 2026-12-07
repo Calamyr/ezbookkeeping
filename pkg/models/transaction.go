@@ -61,13 +61,22 @@ const (
 	TRANSACTION_DB_TYPE_EXPENSE        TransactionDbType = 3
 	TRANSACTION_DB_TYPE_TRANSFER_OUT   TransactionDbType = 4
 	TRANSACTION_DB_TYPE_TRANSFER_IN    TransactionDbType = 5
+	// A signed correction after opening. Historical transactions may precede it.
+	TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT TransactionDbType = 6
 )
+
+// IsBalanceChange reports whether a transaction changes balance outside income and expenses.
+func (t TransactionDbType) IsBalanceChange() bool {
+	return t == TRANSACTION_DB_TYPE_MODIFY_BALANCE || t == TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT
+}
 
 // String returns a textual representation of the transaction types for db enum
 func (t TransactionDbType) String() string {
 	switch t {
 	case TRANSACTION_DB_TYPE_MODIFY_BALANCE:
 		return "Modify Balance"
+	case TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT:
+		return "Balance Adjustment"
 	case TRANSACTION_DB_TYPE_INCOME:
 		return "Income"
 	case TRANSACTION_DB_TYPE_EXPENSE:
@@ -83,7 +92,7 @@ func (t TransactionDbType) String() string {
 
 // ToTransactionType returns the transaction type for this db enum
 func (t TransactionDbType) ToTransactionType() (TransactionType, error) {
-	if t == TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if t.IsBalanceChange() {
 		return TRANSACTION_TYPE_MODIFY_BALANCE, nil
 	} else if t == TRANSACTION_DB_TYPE_EXPENSE {
 		return TRANSACTION_TYPE_EXPENSE, nil
@@ -199,13 +208,19 @@ type TransactionModifyRequest struct {
 
 // TransactionCreateBatchRequest represents all parameters of transaction creation batch request
 type TransactionCreateBatchRequest struct {
-	Transactions    []*TransactionCreateRequest `json:"transactions"`
+	Transactions []*TransactionCreateRequest `json:"transactions"`
 }
 
 // TransactionImportRequest represents all parameters of transaction import request
 type TransactionImportRequest struct {
-	Transactions    []*TransactionCreateRequest `json:"transactions"`
-	ClientSessionId string                      `json:"clientSessionId"`
+	Transactions    []*TransactionImportItem `json:"transactions"`
+	ClientSessionId string                   `json:"clientSessionId"`
+}
+
+// TransactionImportItem retains the kind of balance change when restoring a native export.
+type TransactionImportItem struct {
+	TransactionCreateRequest
+	BalanceAdjustment bool `json:"balanceAdjustment,omitempty"`
 }
 
 // TransactionImportResponse represents the result and committed progress of transaction import
@@ -424,6 +439,7 @@ type TransactionGeoLocationResponse struct {
 
 // TransactionInfoResponse represents a view-object of transaction
 type TransactionInfoResponse struct {
+	BalanceAdjustment    bool                                     `json:"balanceAdjustment,omitempty"`
 	Id                   int64                                    `json:"id,string"`
 	TimeSequenceId       int64                                    `json:"timeSequenceId,string"`
 	Type                 TransactionType                          `json:"type"`
@@ -677,6 +693,7 @@ func (t *Transaction) ToTransactionInfoResponse(tagIds []int64, editable bool) *
 	}
 
 	return &TransactionInfoResponse{
+		BalanceAdjustment:    t.Type == TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT,
 		Id:                   t.TransactionId,
 		TimeSequenceId:       t.TransactionTime,
 		Type:                 transactionType,

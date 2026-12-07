@@ -142,7 +142,7 @@ func (s *TransactionService) GetAllTransactionsInOneAccountWithAccountBalanceByM
 	for i := len(allTransactions) - 1; i >= 0; i-- {
 		transaction := allTransactions[i]
 
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if transaction.Type.IsBalanceChange() {
 			accumulatedBalance.Add(accumulatedBalance, big.NewInt(transaction.RelatedAccountAmount))
 		} else if transaction.Type == models.TRANSACTION_DB_TYPE_INCOME {
 			accumulatedBalance.Add(accumulatedBalance, big.NewInt(transaction.Amount))
@@ -163,7 +163,13 @@ func (s *TransactionService) GetAllTransactionsInOneAccountWithAccountBalanceByM
 			continue
 		}
 
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if transaction.Type == models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT {
+			if transaction.Amount > 0 {
+				totalInflows.Add(totalInflows, big.NewInt(transaction.Amount))
+			} else {
+				totalOutflows.Sub(totalOutflows, big.NewInt(transaction.Amount))
+			}
+		} else if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
 			if accountCategory.IsAsset() {
 				totalInflows.Add(totalInflows, big.NewInt(transaction.RelatedAccountAmount))
 			} else if accountCategory.IsLiability() {
@@ -237,7 +243,7 @@ func (s *TransactionService) GetAllAccountsDailyOpeningAndClosingBalance(c core.
 
 		lastAccumulatedBalance := new(big.Int).Set(accumulatedBalance)
 
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if transaction.Type.IsBalanceChange() {
 			accumulatedBalance.Add(accumulatedBalance, big.NewInt(transaction.RelatedAccountAmount))
 		} else if transaction.Type == models.TRANSACTION_DB_TYPE_INCOME {
 			accumulatedBalance.Add(accumulatedBalance, big.NewInt(transaction.Amount))
@@ -844,7 +850,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 		return errs.ErrUserIdInvalid
 	}
 
-	if transaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE &&
+	if !transaction.Type.IsBalanceChange() &&
 		transaction.Type != models.TRANSACTION_DB_TYPE_INCOME &&
 		transaction.Type != models.TRANSACTION_DB_TYPE_EXPENSE &&
 		transaction.Type != models.TRANSACTION_DB_TYPE_TRANSFER_OUT {
@@ -906,7 +912,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 			return errs.ErrTransactionNotFound
 		}
 
-		if oldTransaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE &&
+		if !oldTransaction.Type.IsBalanceChange() &&
 			oldTransaction.Type != models.TRANSACTION_DB_TYPE_INCOME &&
 			oldTransaction.Type != models.TRANSACTION_DB_TYPE_EXPENSE &&
 			oldTransaction.Type != models.TRANSACTION_DB_TYPE_TRANSFER_OUT {
@@ -914,7 +920,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 			return errs.ErrTransactionTypeInvalid
 		}
 
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && oldTransaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if (transaction.Type.IsBalanceChange() || oldTransaction.Type.IsBalanceChange()) && transaction.Type != oldTransaction.Type {
 			return errs.ErrTransactionTypeInvalid
 		}
 
@@ -990,7 +996,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 		modifyTransactionTime := false
 
 		if utils.GetUnixTimeFromTransactionTime(transaction.TransactionTime) != utils.GetUnixTimeFromTransactionTime(oldTransaction.TransactionTime) {
-			if oldTransaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+			if oldTransaction.Type.IsBalanceChange() {
 				return errs.ErrBalanceModificationTransactionCannotModifyTime
 			}
 
@@ -1024,7 +1030,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 		}
 
 		if transaction.Amount != oldTransaction.Amount {
-			if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+			if transaction.Type.IsBalanceChange() {
 				transaction.RelatedAccountAmount = oldTransaction.RelatedAccountAmount + transaction.Amount - oldTransaction.Amount
 				updateCols = append(updateCols, "related_account_amount")
 			}
@@ -1078,7 +1084,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 		}
 
 		// Not allow to add transaction before balance modification transaction
-		if transaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if !transaction.Type.IsBalanceChange() {
 			otherTransactionExists := false
 
 			if destinationAccount != nil && sourceAccount.AccountId != destinationAccount.AccountId {
@@ -1242,7 +1248,7 @@ func (s *TransactionService) ModifyTransaction(c core.Context, transaction *mode
 		}
 
 		// Update account table
-		if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if transaction.Type.IsBalanceChange() {
 			if transaction.AccountId != oldTransaction.AccountId {
 				return errs.ErrBalanceModificationTransactionCannotChangeAccountId
 			}
@@ -1977,7 +1983,7 @@ func (s *TransactionService) DeleteTransaction(c core.Context, uid int64, transa
 		}
 
 		// Update account table
-		if oldTransaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if oldTransaction.Type.IsBalanceChange() {
 			if oldTransaction.RelatedAccountAmount != 0 {
 				sourceAccount.UpdatedUnixTime = time.Now().Unix()
 				updatedRows, err := s.updateAccountBalance(sess, sourceAccount, -oldTransaction.RelatedAccountAmount)
@@ -2662,7 +2668,7 @@ func (s *TransactionService) doCreateTransaction(c core.Context, database datast
 		return err
 	}
 
-	// Verify balance modification transaction and calculate real amount
+	// Only an opening balance is restricted to an empty account.
 	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
 		otherTransactionExists, err := sess.Cols("uid", "deleted", "account_id").Where("uid=? AND deleted=? AND account_id=?", transaction.Uid, false, sourceAccount.AccountId).Limit(1).Exist(&models.Transaction{})
 
@@ -2681,7 +2687,27 @@ func (s *TransactionService) doCreateTransaction(c core.Context, database datast
 
 		transaction.RelatedAccountId = transaction.AccountId
 		transaction.RelatedAccountAmount = relatedAccountAmount
-	} else { // Not allow to add transaction before balance modification transaction
+	} else { // Not allow to add transaction before the opening balance
+		if transaction.Type == models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT {
+			transaction.RelatedAccountId = transaction.AccountId
+			transaction.RelatedAccountAmount = transaction.Amount
+
+			// Native files preserve seconds (including an opening and a correction in
+			// the same second). Append the delta after already-posted entries.
+			var latest models.Transaction
+			end := utils.GetMaxTransactionTimeFromUnixTime(utils.GetUnixTimeFromTransactionTime(transaction.TransactionTime))
+			found, err := sess.Cols("transaction_time").Where("uid=? AND transaction_time BETWEEN ? AND ?", transaction.Uid, transaction.TransactionTime, end).
+				OrderBy("transaction_time DESC").Limit(1).Get(&latest)
+			if err != nil {
+				return err
+			}
+			if found {
+				if latest.TransactionTime >= end-1 {
+					return errs.ErrTooMuchTransactionInOneSecond
+				}
+				transaction.TransactionTime = latest.TransactionTime + 1
+			}
+		}
 		otherTransactionExists := false
 
 		if destinationAccount != nil && sourceAccount.AccountId != destinationAccount.AccountId {
@@ -2803,7 +2829,7 @@ func (s *TransactionService) doCreateTransaction(c core.Context, database datast
 	}
 
 	// Update account table
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if transaction.Type.IsBalanceChange() {
 		if transaction.RelatedAccountAmount != 0 {
 			sourceAccount.UpdatedUnixTime = time.Now().Unix()
 			updatedRows, err := s.updateAccountBalance(sess, sourceAccount, transaction.RelatedAccountAmount)
@@ -3011,7 +3037,10 @@ func (s *TransactionService) buildTransactionQueryCondition(uid int64, maxTransa
 		accountIdConditionParams = append(accountIdConditionParams, accountIds[i])
 	}
 
-	if models.TRANSACTION_DB_TYPE_MODIFY_BALANCE <= transactionDbType && transactionDbType <= models.TRANSACTION_DB_TYPE_EXPENSE {
+	if transactionDbType == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		condition += " AND type IN (?, ?)"
+		conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_MODIFY_BALANCE, models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT)
+	} else if transactionDbType == models.TRANSACTION_DB_TYPE_INCOME || transactionDbType == models.TRANSACTION_DB_TYPE_EXPENSE {
 		condition = condition + " AND type=?"
 		conditionParams = append(conditionParams, transactionDbType)
 	} else if transactionDbType == models.TRANSACTION_DB_TYPE_TRANSFER_OUT || transactionDbType == models.TRANSACTION_DB_TYPE_TRANSFER_IN {
@@ -3031,16 +3060,16 @@ func (s *TransactionService) buildTransactionQueryCondition(uid int64, maxTransa
 	} else {
 		if noDuplicated {
 			if len(accountIds) == 0 {
-				condition = condition + " AND (type=? OR type=? OR type=? OR type=?)"
-				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_MODIFY_BALANCE)
+				condition = condition + " AND (type=? OR type=? OR type=? OR type=? OR type=?)"
+				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT, models.TRANSACTION_DB_TYPE_MODIFY_BALANCE)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_INCOME)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_EXPENSE)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_TRANSFER_OUT)
 			} else if len(accountIds) == 1 {
 				// Do Nothing
 			} else { // len(accountsIds) > 1
-				condition = condition + " AND (type=? OR type=? OR type=? OR type=? OR (type=? AND related_account_id NOT IN (" + accountIdsCondition.String() + ")))"
-				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_MODIFY_BALANCE)
+				condition = condition + " AND (type=? OR type=? OR type=? OR type=? OR type=? OR (type=? AND related_account_id NOT IN (" + accountIdsCondition.String() + ")))"
+				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT, models.TRANSACTION_DB_TYPE_MODIFY_BALANCE)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_INCOME)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_EXPENSE)
 				conditionParams = append(conditionParams, models.TRANSACTION_DB_TYPE_TRANSFER_OUT)
@@ -3312,7 +3341,7 @@ func (s *TransactionService) getAccountModels(sess datastore.DatabaseSession, tr
 	}
 
 	// check whether the related account is valid
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if transaction.Type.IsBalanceChange() {
 		if transaction.RelatedAccountId != 0 && transaction.RelatedAccountId != transaction.AccountId {
 			return nil, nil, errs.ErrAccountIdInvalid
 		} else {
@@ -3441,7 +3470,7 @@ func (s *TransactionService) getRelatedUpdateColumns(updateCols []string) []stri
 }
 
 func (s *TransactionService) isAccountIdValid(transaction *models.Transaction) error {
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if transaction.Type.IsBalanceChange() {
 		if transaction.RelatedAccountId != 0 && transaction.RelatedAccountId != transaction.AccountId {
 			return errs.ErrTransactionDestinationAccountCannotBeSet
 		}
@@ -3466,7 +3495,7 @@ func (s *TransactionService) isAccountIdValid(transaction *models.Transaction) e
 }
 
 func (s *TransactionService) isCategoryValid(sess datastore.DatabaseSession, transaction *models.Transaction) error {
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if transaction.Type.IsBalanceChange() {
 		if transaction.CategoryId != 0 {
 			return errs.ErrBalanceModificationTransactionCannotSetCategory
 		}

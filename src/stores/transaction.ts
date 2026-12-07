@@ -33,6 +33,9 @@ import {
     EMPTY_TRANSACTION_RESULT
 } from '@/models/transaction.ts';
 import type {
+    AccountBalanceAdjustmentRequest, AccountBalanceAdjustmentResponse
+} from '@/models/account.ts';
+import type {
     TransactionPictureInfoBasicResponse
 } from '@/models/transaction_picture_info.ts';
 import {
@@ -1246,6 +1249,19 @@ export const useTransactionsStore = defineStore('transactions', () => {
         });
     }
 
+    async function adjustAccountBalance(request: AccountBalanceAdjustmentRequest): Promise<AccountBalanceAdjustmentResponse> {
+        const { data } = await services.adjustAccountBalance(request);
+        if (!data.success || !data.result) {
+            throw new Error('Unable to adjust balance');
+        }
+
+        updateStoreInvalidState({
+            accountList: true, transactionList: true, reconciliationStatement: true,
+            overview: true, statistics: true, explorer: true
+        });
+        return data.result;
+    }
+
     function saveTransaction({ transaction, defaultCurrency, isEdit, clientSessionId }: { transaction: Transaction, defaultCurrency: string, isEdit: boolean, clientSessionId: string }): Promise<Transaction> {
         return new Promise((resolve, reject) => {
             let promise: ApiResponsePromise<TransactionInfoResponse>;
@@ -1932,6 +1948,7 @@ export const useTransactionsStore = defineStore('transactions', () => {
         getReconciliationStatements,
         getTransaction,
         saveTransaction,
+        adjustAccountBalance,
         batchCreateTransactions,
         batchUpdateTransactionCategories,
         batchUpdateTransactionAccounts,

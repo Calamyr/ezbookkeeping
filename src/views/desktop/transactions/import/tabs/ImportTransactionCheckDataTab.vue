@@ -88,8 +88,8 @@
                             v-if="!isSameAsDefaultTimezoneOffsetMinutes(item)">{{ getDisplayTimezone(item) }}</v-chip>
                 </div>
             </template>
-            <template #item.type="{ value }">
-                <v-chip label color="secondary" variant="outlined" size="x-small" v-if="value === TransactionType.ModifyBalance">{{ tt('Modify Balance') }}</v-chip>
+            <template #item.type="{ value, item }">
+                <v-chip label color="secondary" variant="outlined" size="x-small" v-if="value === TransactionType.ModifyBalance">{{ getDisplayTransactionType(item) }}</v-chip>
                 <v-chip label class="text-income" variant="outlined" size="x-small" v-else-if="value === TransactionType.Income">{{ tt('Income') }}</v-chip>
                 <v-chip label class="text-expense" variant="outlined" size="x-small" v-else-if="value === TransactionType.Expense">{{ tt('Expense') }}</v-chip>
                 <v-chip label color="primary" variant="outlined" size="x-small" v-else-if="value === TransactionType.Transfer">{{ tt('Transfer') }}</v-chip>
@@ -1310,7 +1310,7 @@ function getDisplayTimezone(transaction: ImportTransaction): string {
 
 function getDisplayTransactionType(transaction: ImportTransaction): string {
     if (transaction.type === TransactionType.ModifyBalance) {
-        return tt('Modify Balance');
+        return tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
     } else if (transaction.type === TransactionType.Income) {
         return tt('Income');
     } else if (transaction.type === TransactionType.Expense) {

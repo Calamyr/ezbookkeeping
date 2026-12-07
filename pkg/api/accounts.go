@@ -18,9 +18,10 @@ import (
 type AccountsApi struct {
 	ApiUsingConfig
 	ApiUsingDuplicateChecker
-	accounts *services.AccountService
-	users    *services.UserService
-	icons    *services.UserCustomIconService
+	accounts     *services.AccountService
+	transactions *services.TransactionService
+	users        *services.UserService
+	icons        *services.UserCustomIconService
 }
 
 // Initialize an account api singleton instance
@@ -35,9 +36,10 @@ var (
 			},
 			duplicateChecker: duplicatechecker.Container,
 		},
-		accounts: services.Accounts,
-		users:    services.Users,
-		icons:    services.UserCustomIcons,
+		accounts:     services.Accounts,
+		transactions: services.Transactions,
+		users:        services.Users,
+		icons:        services.UserCustomIcons,
 	}
 )
 
@@ -359,6 +361,27 @@ func (a *AccountsApi) AccountCreateHandler(c *core.WebContext) (any, *errs.Error
 	}
 
 	return accountInfoResp, nil
+}
+
+// AccountAdjustBalanceHandler records a correction to the current user's account balance.
+func (a *AccountsApi) AccountAdjustBalanceHandler(c *core.WebContext) (any, *errs.Error) {
+	var req models.AccountAdjustBalanceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		return nil, errs.NewIncompleteOrIncorrectSubmissionError(err)
+	}
+	timezone, err := c.GetClientTimezone()
+	if err != nil {
+		return nil, errs.ErrClientTimezoneOffsetInvalid
+	}
+	user, err := a.users.GetUserById(c, c.GetCurrentUid())
+	if err != nil {
+		return nil, errs.ErrUserNotFound
+	}
+	result, err := a.transactions.AdjustAccountBalance(c, user, &req, timezone)
+	if err != nil {
+		return nil, errs.Or(err, errs.ErrOperationFailed)
+	}
+	return result, nil
 }
 
 // AccountModifyHandler saves an existed account by request parameters for current user

@@ -1,0 +1,26 @@
+{
+  "accountAliases": {
+    "支付宝": "支付宝余额",
+    "余额": "支付宝余额",
+    "余额&红包": "支付宝余额",
+    "天弘基金管理有限公司": "余额宝"
+  },
+  "fallbackAccountAliases": {"蚂蚁花呗": "花呗"},
+  "paymentAliases": {"红包": "支付宝余额"},
+  "standalonePaymentMethods": ["红包"],
+  "fallbackPaymentAliases": {"花呗分期": "花呗"},
+  "discountSuffixes": [
+    "红包", "奖励金抵扣", "商家折扣", "订单优惠", "优惠", "奖励金", "商家代金券",
+    "口碑随机立减", "口碑立减", "基金份额红包", "现金抵价券", "每周二权益日立减"
+  ],
+  "combinedPaymentAccounts": ["支付宝", "余额", "支付宝余额", "花呗", "蚂蚁花呗", "余额宝"],
+  "products": {
+    "信用卡还款": "creditCardRepayment",
+    "信用卡自动还款": "creditCardRepayment",
+    "充值-普通充值": "walletTopUp",
+    "提现-快速提现": "walletWithdrawal",
+    "余额宝-单次转入": "yuebaoDeposit",
+    "余额宝-转出到余额": "yuebaoWalletWithdrawal",
+    "余额宝-转出到银行卡": "yuebaoCardWithdrawal"
+  }
+}

@@ -37,6 +37,7 @@ type ImportTransactionRequestItem struct {
 // ImportTransactionResponse represents a view-object of the imported transaction data
 type ImportTransactionResponse struct {
 	Type                               TransactionType                 `json:"type"`
+	BalanceAdjustment                  bool                            `json:"balanceAdjustment,omitempty"`
 	CategoryId                         int64                           `json:"categoryId,string"`
 	OriginalCategoryName               string                          `json:"originalCategoryName"`
 	Time                               int64                           `json:"time"`
@@ -80,6 +81,7 @@ func (t ImportTransaction) ToImportTransactionResponse() *ImportTransactionRespo
 
 	return &ImportTransactionResponse{
 		Type:                               transactionType,
+		BalanceAdjustment:                  t.Type == TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT,
 		CategoryId:                         t.CategoryId,
 		OriginalCategoryName:               t.OriginalCategoryName,
 		Time:                               utils.GetUnixTimeFromTransactionTime(t.TransactionTime),

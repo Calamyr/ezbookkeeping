@@ -265,6 +265,11 @@
                                                             <v-menu activator="parent" :open-on-hover="true">
                                                                 <v-list>
                                                                     <v-list-item class="text-body-medium" density="compact"
+                                                                                 :title="tt('Adjust Balance')"
+                                                                                 :prepend-icon="mdiCalculatorVariantOutline"
+                                                                                 v-if="canAdjustBalance(element.getAccountOrSubAccount(activeSubAccount[element.id]))"
+                                                                                 @click="openAdjustment(element.getAccountOrSubAccount(activeSubAccount[element.id]))"></v-list-item>
+                                                                    <v-list-item class="text-body-medium" density="compact"
                                                                                  :title="tt('Mark as Reconciled')"
                                                                                  :prepend-icon="mdiReceiptTextCheckOutline"
                                                                                  @click="updateLastReconciledTime(element.getAccountOrSubAccount(activeSubAccount[element.id]))"
@@ -327,6 +332,38 @@
     <move-all-transactions-dialog ref="moveAllTransactionsDialog" />
     <clear-all-transactions-dialog ref="clearAllTransactionsDialog" />
 
+    <v-dialog :model-value="!!adjustmentAccount" width="500" :persistent="savingAdjustment"
+              @update:model-value="!$event && closeAdjustment()">
+        <one-column-dialog-layout :title="tt('Adjust Balance')" :disabled="savingAdjustment"
+                                  :cancel-button-title="tt('Close')" @cancel="closeAdjustment">
+            <template #content v-if="adjustmentAccount">
+                <div class="text-title-medium mb-2">{{ adjustmentAccount.name }} · {{ adjustmentAccount.currency }}</div>
+                <div class="text-body-medium mb-4">
+                    {{ adjustmentAccount.isLiability ? tt('Current outstanding balance') : tt('Current balance') }} · {{ currentAmount }}
+                </div>
+                <template v-if="!adjustmentSaved">
+                    <v-text-field autofocus inputmode="decimal" autocomplete="off" :disabled="savingAdjustment"
+                                  :label="adjustmentAccount.isLiability ? tt('Actual outstanding balance') : tt('Actual balance')"
+                                  v-model="adjustmentAmount" :error-messages="adjustmentValidation" />
+                    <div class="text-body-large mb-4" aria-live="polite" v-if="differenceAmount">
+                        {{ adjustmentAccount.isLiability ? tt('Difference in outstanding balance') : tt('Balance difference') }} · {{ differenceAmount }}
+                    </div>
+                    <v-text-field :label="tt('Your transaction description (optional)')" :disabled="savingAdjustment"
+                                  :maxlength="TRANSACTION_MAX_COMMENT_LENGTH" v-model="adjustmentComment" />
+                    <p class="text-body-medium">{{ tt('A balance adjustment will be recorded today and excluded from income and expense totals.') }}</p>
+                </template>
+                <div v-else role="status">{{ tt('Balance adjusted') }}</div>
+                <p v-if="adjustmentError" role="alert" class="text-error">{{ adjustmentError }}</p>
+            </template>
+            <template #footer>
+                <v-btn variant="tonal" color="secondary" :disabled="savingAdjustment" @click="closeAdjustment">{{ adjustmentSaved ? tt('Close') : tt('Cancel') }}</v-btn>
+                <v-spacer />
+                <v-btn v-if="!adjustmentSaved" color="primary" :disabled="!canSaveAdjustment" :loading="savingAdjustment" @click="submitAdjustment">{{ tt('Adjust Balance') }}</v-btn>
+                <v-btn v-else color="primary" :disabled="savingAdjustment" @click="viewAdjustmentStatement">{{ tt('Reconciliation Statement') }}</v-btn>
+            </template>
+        </one-column-dialog-layout>
+    </v-dialog>
+
     <date-range-selection-dialog :title="tt('Custom Date Range')"
                                  v-model:show="showCustomDateRangeDialog"
                                  @dateRange:change="onCustomDateRangeChanged"
@@ -348,6 +385,8 @@ import { useDisplay } from 'vuetify';
 
 import { useI18n } from '@/locales/helpers.ts';
 import { useAccountListPageBase } from '@/views/base/accounts/AccountListPageBase.ts';
+import { useAccountBalanceAdjustment } from '@/views/base/accounts/AccountBalanceAdjustment.ts';
+import { TRANSACTION_MAX_COMMENT_LENGTH } from '@/consts/transaction.ts';
 
 import { useSettingsStore } from '@/stores/setting.ts';
 import { useUserStore } from '@/stores/user.ts';
@@ -393,6 +432,19 @@ type MoveAllTransactionsDialogType = InstanceType<typeof MoveAllTransactionsDial
 type ClearAllTransactionsDialogType = InstanceType<typeof ClearAllTransactionsDialog>;
 
 const { lgAndUp } = useDisplay();
+
+const {
+    account: adjustmentAccount, amount: adjustmentAmount, comment: adjustmentComment, saving: savingAdjustment,
+    saved: adjustmentSaved, validation: adjustmentValidation, error: adjustmentError, canSave: canSaveAdjustment,
+    currentAmount, differenceAmount, available: canAdjustBalance, open: openAdjustment, close: closeAdjustment, submit: submitAdjustment
+} = useAccountBalanceAdjustment();
+
+function viewAdjustmentStatement(): void {
+    const account = adjustmentAccount.value;
+    if (!account) return;
+    closeAdjustment();
+    showReconciliationStatementDialog(account, DateRange.Today.type);
+}
 
 const { tt, getAllDateRanges, getCurrencyName, joinMultiText } = useI18n();
 

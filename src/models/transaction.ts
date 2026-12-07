@@ -13,6 +13,7 @@ import { TransactionTag, type TransactionTagInfoResponse } from './transaction_t
 import { TransactionPicture, type TransactionPictureInfoBasicResponse } from './transaction_picture_info.ts';
 
 export class Transaction implements TransactionInfoResponse {
+    public balanceAdjustment?: boolean;
     public id: string;
     public timeSequenceId: string;
     public type: number;
@@ -334,6 +335,8 @@ export class Transaction implements TransactionInfoResponse {
             transactionResponse.editable
         );
 
+        transaction.balanceAdjustment = transactionResponse.balanceAdjustment;
+
         if (transactionResponse.category) {
             transaction.setCategory(TransactionCategory.of(transactionResponse.category));
         }
@@ -531,6 +534,7 @@ export interface TransactionGeoLocationRequest {
 }
 
 export interface TransactionCreateRequest {
+    readonly balanceAdjustment?: boolean;
     readonly type: number;
     readonly categoryId: string;
     readonly time: number;
@@ -664,6 +668,7 @@ export interface TransactionReconciliationStatementRequest {
 export type TransactionGeoLocationResponse = Coordinate;
 
 export interface TransactionInfoResponse {
+    readonly balanceAdjustment?: boolean;
     readonly id: string;
     readonly timeSequenceId: string;
     readonly type: number;

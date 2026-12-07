@@ -236,7 +236,7 @@ func (h *mcpQueryTransactionsToolHandler) createNewMCPQueryTransactionsResponse(
 			transactionInfo.Type = transactionTypeIncome
 		} else if transaction.Type == models.TRANSACTION_DB_TYPE_TRANSFER_OUT {
 			transactionInfo.Type = transactionTypeTransfer
-		} else if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		} else if transaction.Type.IsBalanceChange() {
 			transactionInfo.Type = transactionTypeModifyBalance
 		} else {
 			log.Warnf(c, "[query_transactions_tool_handler.createNewMCPQueryTransactionsResponse] encountered transaction with unexpected type \"%d\" for transaction \"id:%d\"", transaction.Type, transaction.TransactionId)

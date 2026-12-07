@@ -477,7 +477,9 @@ func (a *TransactionsApi) TransactionReconciliationStatementHandler(c *core.WebC
 		transactionWithBalance := transactionsWithAccountBalance[i]
 		transactions[i] = transactionWithBalance.Transaction
 		transactionAccountBalanceMap[transactionWithBalance.TransactionId] = transactionWithBalance
-		transactionAccountBalanceMap[transactionWithBalance.RelatedId] = transactionWithBalance
+		if transactionWithBalance.Type == models.TRANSACTION_DB_TYPE_TRANSFER_IN || transactionWithBalance.Type == models.TRANSACTION_DB_TYPE_TRANSFER_OUT {
+			transactionAccountBalanceMap[transactionWithBalance.RelatedId] = transactionWithBalance
+		}
 	}
 
 	allAccountIds := make([]int64, 0, len(transactions)*2)
@@ -1186,7 +1188,7 @@ func (a *TransactionsApi) TransactionGetHandler(c *core.WebContext) (any, *errs.
 	var tagMap map[int64]*models.TransactionTag
 	var pictureInfos []*models.TransactionPictureInfo
 
-	if !transactionGetReq.TrimCategory && transaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+	if !transactionGetReq.TrimCategory && !transaction.Type.IsBalanceChange() {
 		category, err = a.transactionCategories.GetCategoryByCategoryId(c, uid, transaction.CategoryId)
 
 		if err != nil {
@@ -1489,18 +1491,20 @@ func (a *TransactionsApi) TransactionModifyHandler(c *core.WebContext) (any, *er
 		return nil, errs.ErrTransactionTypeInvalid
 	}
 
-	if (transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && newTransactionType != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE) ||
-		(transaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && newTransactionType == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE) {
+	if newTransactionType == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && transaction.Type == models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT {
+		newTransactionType = transaction.Type
+	}
+	if (transaction.Type.IsBalanceChange() || newTransactionType.IsBalanceChange()) && transaction.Type != newTransactionType {
 		log.Warnf(c, "[transactions.TransactionModifyHandler] cannot modify transaction type from \"%d\" to \"%d\"", transaction.Type, newTransactionType)
 		return nil, errs.ErrTransactionTypeInvalid
 	}
 
 	changeToTransfer := newTransactionType == models.TRANSACTION_DB_TYPE_TRANSFER_OUT && transaction.Type != models.TRANSACTION_DB_TYPE_TRANSFER_OUT
 
-	if transaction.Type == models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && transactionModifyReq.CategoryId != 0 {
+	if transaction.Type.IsBalanceChange() && transactionModifyReq.CategoryId != 0 {
 		log.Warnf(c, "[transactions.TransactionModifyHandler] balance modification transaction cannot set category id")
 		return nil, errs.ErrBalanceModificationTransactionCannotSetCategory
-	} else if transaction.Type != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE && transactionModifyReq.CategoryId == 0 {
+	} else if !transaction.Type.IsBalanceChange() && transactionModifyReq.CategoryId == 0 {
 		log.Warnf(c, "[transactions.TransactionModifyHandler] non-balance modification transaction must set category id")
 		return nil, errs.ErrIncompleteOrIncorrectSubmission
 	}
@@ -2994,6 +2998,10 @@ func (a *TransactionsApi) TransactionImportHandler(c *core.WebContext) (any, *er
 			return nil, errs.ErrTransactionTypeInvalid
 		}
 
+		if transactionCreateReq.BalanceAdjustment && transactionCreateReq.Type != models.TRANSACTION_TYPE_MODIFY_BALANCE {
+			return nil, errs.ErrTransactionTypeInvalid
+		}
+
 		if transactionCreateReq.Type == models.TRANSACTION_TYPE_MODIFY_BALANCE && transactionCreateReq.CategoryId != 0 {
 			log.Warnf(c, "[transactions.TransactionImportHandler] balance modification transaction \"index:%d\" cannot set category id", i)
 			return nil, errs.ErrBalanceModificationTransactionCannotSetCategory
@@ -3033,7 +3041,10 @@ func (a *TransactionsApi) TransactionImportHandler(c *core.WebContext) (any, *er
 
 	for i := 0; i < len(transactionImportReq.Transactions); i++ {
 		transactionCreateReq := transactionImportReq.Transactions[i]
-		transaction := a.createNewTransactionModel(uid, transactionCreateReq, c.ClientIP())
+		transaction := a.createNewTransactionModel(uid, &transactionCreateReq.TransactionCreateRequest, c.ClientIP())
+		if transactionCreateReq.BalanceAdjustment {
+			transaction.Type = models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT
+		}
 		newTransactions[i] = transaction
 	}
 

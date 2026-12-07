@@ -229,7 +229,7 @@ export function useReconciliationStatementPageBase() {
 
     function getDisplayTransactionType(transaction: TransactionReconciliationStatementResponseItemWithInfo): string {
         if (transaction.type === TransactionType.ModifyBalance) {
-            return tt('Modify Balance');
+            return tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
         } else if (transaction.type === TransactionType.Income) {
             return tt('Income');
         } else if (transaction.type === TransactionType.Expense) {
@@ -334,7 +334,7 @@ export function useReconciliationStatementPageBase() {
             let displayAccountName = replaceAll(transaction.sourceAccountName, separator, ' ');
 
             if (transaction.type === TransactionType.ModifyBalance) {
-                categoryName = tt('Modify Balance');
+                categoryName = tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
             } else if (transaction.type === TransactionType.Transfer && transaction.destinationAccountId === accountId.value) {
                 displayAmount = formatAmountToWesternArabicNumeralsWithoutDigitGrouping(parseBigDecimal(transaction.destinationAmount), transaction.destinationAccount?.currency);
             }

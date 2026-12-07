@@ -80,13 +80,8 @@ export class Account implements AccountInfoResponse {
             return this._numericBalance;
         }
 
-        this._numericBalance = parseInt(this._initialBalance ?? '0', 10);
-
-        if (!Number.isSafeInteger(this._numericBalance)) {
-            this._numericBalance = 0;
-        }
-
-        return this._numericBalance;
+        const balance = Number(this._initialBalance ?? '0');
+        return Number.isSafeInteger(balance) ? balance : 0;
     }
 
     public set numericBalance(value: number) {
@@ -739,6 +734,19 @@ export interface AccountModifyRequest {
 export interface AccountUpdateLastReconciledTimeRequest {
     readonly id: string;
     readonly lastReconciledTime: number;
+}
+
+export interface AccountBalanceAdjustmentRequest {
+    readonly id: string;
+    readonly expectedBalance: string;
+    readonly actualBalance: string;
+    readonly comment: string;
+    readonly clientSessionId: string;
+}
+
+export interface AccountBalanceAdjustmentResponse {
+    readonly balance: string;
+    readonly transactionId: string;
 }
 
 export interface AccountInfoResponse {

@@ -26,6 +26,7 @@ export enum KnownErrorCode {
     UserEmailNotVerified = 201020,
     UserLastReconciledTimeNotEnabled = 201035,
     TwoFactorAuthorizationPasscodeEmpty = 203005,
+    AccountBalanceChanged = 204030,
     TransactionCannotCreateInThisTime = 205017,
     TransactionCannotModifyInThisTime = 205018,
     TransactionPictureNotFound = 211001

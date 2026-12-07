@@ -23,10 +23,12 @@ const (
 
 // DataTableTransactionDataImporter defines the structure of plain text data table importer for transaction data
 type DataTableTransactionDataImporter struct {
-	transactionTypeMapping  map[string]models.TransactionType
-	geoLocationSeparator    string
-	geoLocationOrder        TransactionGeoLocationOrder
-	transactionTagSeparator string
+	// BalanceAdjustmentTypeName enables a distinct signed-delta row in formats that support it.
+	BalanceAdjustmentTypeName string
+	transactionTypeMapping    map[string]models.TransactionType
+	geoLocationSeparator      string
+	geoLocationOrder          TransactionGeoLocationOrder
+	transactionTagSeparator   string
 }
 
 func originalAccountName(table datatable.TransactionDataTable, row datatable.TransactionDataRow, column datatable.TransactionDataTableColumn, name string) string {
@@ -136,7 +138,7 @@ func (c *DataTableTransactionDataImporter) ParseImportedData(ctx core.Context, u
 		categoryName := ""
 		subCategoryName := ""
 
-		if transactionDbType != models.TRANSACTION_DB_TYPE_MODIFY_BALANCE {
+		if !transactionDbType.IsBalanceChange() {
 			transactionCategoryType, err := c.getTransactionCategoryType(transactionDbType)
 
 			if err != nil {
@@ -422,6 +424,9 @@ func (c *DataTableTransactionDataImporter) buildTransactionTypeNameDbTypeMap() (
 	}
 
 	nameDbTypeMap := make(map[string]models.TransactionDbType, len(c.transactionTypeMapping))
+	if c.BalanceAdjustmentTypeName != "" {
+		nameDbTypeMap[c.BalanceAdjustmentTypeName] = models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT
+	}
 
 	for name, transactionType := range c.transactionTypeMapping {
 		if transactionType == models.TRANSACTION_TYPE_MODIFY_BALANCE {

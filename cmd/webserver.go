@@ -385,6 +385,7 @@ func startWebServer(c *core.CliContext) error {
 			apiV1Route.GET("/accounts/get.json", bindApi(api.Accounts.AccountGetHandler, config))
 			apiV1Route.POST("/accounts/add.json", bindApi(api.Accounts.AccountCreateHandler, config))
 			apiV1Route.POST("/accounts/modify.json", bindApi(api.Accounts.AccountModifyHandler, config))
+			apiV1Route.POST("/accounts/adjust_balance.json", bindApi(api.Accounts.AccountAdjustBalanceHandler, config))
 			apiV1Route.POST("/accounts/update/last_reconciled_time.json", bindApi(api.Accounts.AccountUpdateLastReconciledTimeHandler, config))
 			apiV1Route.POST("/accounts/hide.json", bindApi(api.Accounts.AccountHideHandler, config))
 			apiV1Route.POST("/accounts/move.json", bindApi(api.Accounts.AccountMoveHandler, config))

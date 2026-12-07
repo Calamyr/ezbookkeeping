@@ -150,6 +150,7 @@
         <f7-actions close-by-outside-click close-on-escape :opened="showAccountMoreActionSheet" @actions:closed="showAccountMoreActionSheet = false">
             <f7-actions-group v-if="accountForMoreActionSheet && accountForMoreActionSheet.type === AccountType.SingleAccount.type">
                 <f7-actions-button @click="showReconciliationStatement(accountForMoreActionSheet)">{{ tt('Reconciliation Statement') }}</f7-actions-button>
+                <f7-actions-button v-if="canAdjustBalance(accountForMoreActionSheet)" @click="adjustBalance(accountForMoreActionSheet)">{{ tt('Adjust Balance') }}</f7-actions-button>
                 <f7-actions-button @click="updateLastReconciledTime(accountForMoreActionSheet)" v-if="useLastReconciledTime">{{ tt('Mark as Reconciled') }}</f7-actions-button>
             </f7-actions-group>
             <f7-actions-group v-if="accountForMoreActionSheet && accountForMoreActionSheet.type === AccountType.SingleAccount.type">
@@ -162,6 +163,7 @@
                                   v-show="showHidden || !subAccount.hidden">
                     <f7-actions-label>{{ subAccount.name }}</f7-actions-label>
                     <f7-actions-button @click="showReconciliationStatement(subAccount)">{{ tt('Reconciliation Statement') }}</f7-actions-button>
+                    <f7-actions-button v-if="canAdjustBalance(subAccount)" @click="adjustBalance(subAccount)">{{ tt('Adjust Balance') }}</f7-actions-button>
                     <f7-actions-button @click="updateLastReconciledTime(subAccount)" v-if="useLastReconciledTime">{{ tt('Mark as Reconciled') }}</f7-actions-button>
                     <f7-actions-button @click="moveAllTransactions(subAccount)">{{ tt('Move All Transactions') }}</f7-actions-button>
                     <f7-actions-button color="red" @click="showPasswordSheetForClearAllTransaction(subAccount)">{{ tt('Clear All Transactions') }}</f7-actions-button>
@@ -217,6 +219,36 @@
             </f7-list>
         </f7-popover>
 
+        <f7-sheet style="height: auto" :opened="!!adjustmentAccount" :close-by-backdrop-click="false"
+                  :close-on-escape="!savingAdjustment" @sheet:closed="closeAdjustment">
+            <f7-page-content class="no-padding-top" v-if="adjustmentAccount">
+                <div class="padding">
+                    <div class="ebk-sheet-title"><b>{{ tt('Adjust Balance') }}</b></div>
+                    <p>{{ adjustmentAccount.name }} · {{ adjustmentAccount.currency }}</p>
+                    <p>{{ adjustmentAccount.isLiability ? tt('Current outstanding balance') : tt('Current balance') }} · {{ currentAmount }}</p>
+                    <template v-if="!adjustmentSaved">
+                        <f7-list class="no-margin">
+                            <f7-list-input type="text" inputmode="decimal" autocomplete="off" outline
+                                           :label="adjustmentAccount.isLiability ? tt('Actual outstanding balance') : tt('Actual balance')"
+                                           :disabled="savingAdjustment" :error-message="adjustmentValidation" :error-message-force="!!adjustmentValidation"
+                                           v-model:value="adjustmentAmount" />
+                            <f7-list-input type="text" outline :disabled="savingAdjustment" :maxlength="TRANSACTION_MAX_COMMENT_LENGTH"
+                                           :label="tt('Your transaction description (optional)')" v-model:value="adjustmentComment" />
+                        </f7-list>
+                        <p aria-live="polite" v-if="differenceAmount">
+                            {{ adjustmentAccount.isLiability ? tt('Difference in outstanding balance') : tt('Balance difference') }} · {{ differenceAmount }}
+                        </p>
+                        <p>{{ tt('A balance adjustment will be recorded today and excluded from income and expense totals.') }}</p>
+                    </template>
+                    <p v-else role="status">{{ tt('Balance adjusted') }}</p>
+                    <p v-if="adjustmentError" role="alert" class="text-color-red">{{ adjustmentError }}</p>
+                    <f7-button fill large v-if="!adjustmentSaved" :disabled="!canSaveAdjustment" @click="submitAdjustment">{{ tt('Adjust Balance') }}</f7-button>
+                    <f7-button fill large v-else :disabled="savingAdjustment" @click="viewAdjustmentStatement">{{ tt('Reconciliation Statement') }}</f7-button>
+                    <f7-button class="margin-top" :disabled="savingAdjustment" @click="closeAdjustment">{{ adjustmentSaved ? tt('Close') : tt('Cancel') }}</f7-button>
+                </div>
+            </f7-page-content>
+        </f7-sheet>
+
         <password-input-sheet :title="tt('Are you sure you want to clear all transactions?')"
                               :hint="tt('format.misc.clearTransactionsInAccountTip', { account: accountToClearTransactions?.name ?? 'undefined' })"
                               :confirm-disabled="clearingData"
@@ -238,6 +270,9 @@ import type { Router } from 'framework7/types';
 import { useI18n } from '@/locales/helpers.ts';
 import { useI18nUIComponents, showLoading, hideLoading } from '@/lib/ui/mobile.ts';
 import { useAccountListPageBase } from '@/views/base/accounts/AccountListPageBase.ts';
+import { useAccountBalanceAdjustment } from '@/views/base/accounts/AccountBalanceAdjustment.ts';
+import { TRANSACTION_MAX_COMMENT_LENGTH } from '@/consts/transaction.ts';
+import { DateRange } from '@/core/datetime.ts';
 
 import { useRootStore } from '@/stores/index.ts';
 import { useSettingsStore } from '@/stores/setting.ts';
@@ -257,6 +292,12 @@ const props = defineProps<{
 
 const { tt, getCurrentLanguageTextDirection } = useI18n();
 const { showAlert, showConfirm, showToast, routeBackOnError } = useI18nUIComponents();
+
+const {
+    account: adjustmentAccount, amount: adjustmentAmount, comment: adjustmentComment, saving: savingAdjustment,
+    saved: adjustmentSaved, validation: adjustmentValidation, error: adjustmentError, canSave: canSaveAdjustment,
+    currentAmount, differenceAmount, available: canAdjustBalance, open: openAdjustment, close: closeAdjustment, submit: submitAdjustment
+} = useAccountBalanceAdjustment();
 
 const {
     loading,
@@ -373,6 +414,18 @@ function edit(account: Account): void {
 function showMoreActionSheetForAccount(account: Account): void {
     accountForMoreActionSheet.value = account;
     showAccountMoreActionSheet.value = true;
+}
+
+function adjustBalance(account: Account): void {
+    showAccountMoreActionSheet.value = false;
+    openAdjustment(account);
+}
+
+function viewAdjustmentStatement(): void {
+    const account = adjustmentAccount.value;
+    if (!account) return;
+    closeAdjustment();
+    props.f7router.navigate(`/account/reconciliation_statements?accountId=${account.id}&dateType=${DateRange.Today.type}`);
 }
 
 function showReconciliationStatement(account: Account | null): void {

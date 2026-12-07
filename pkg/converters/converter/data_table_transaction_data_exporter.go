@@ -13,9 +13,10 @@ import (
 
 // DataTableTransactionDataExporter defines the structure of plain text data table exporter for transaction data
 type DataTableTransactionDataExporter struct {
-	transactionTypeMapping  map[models.TransactionType]string
-	geoLocationSeparator    string
-	transactionTagSeparator string
+	BalanceAdjustmentTypeName string
+	transactionTypeMapping    map[models.TransactionType]string
+	geoLocationSeparator      string
+	transactionTagSeparator   string
 }
 
 // BuildExportedContent writes the exported transaction data to the data table builder
@@ -78,6 +79,10 @@ func (c *DataTableTransactionDataExporter) BuildExportedContent(ctx core.Context
 }
 
 func (c *DataTableTransactionDataExporter) getDisplayTransactionTypeName(transactionDbType models.TransactionDbType) string {
+	if transactionDbType == models.TRANSACTION_DB_TYPE_BALANCE_ADJUSTMENT {
+		return c.BalanceAdjustmentTypeName
+	}
+
 	transactionType, err := transactionDbType.ToTransactionType()
 
 	if err != nil {

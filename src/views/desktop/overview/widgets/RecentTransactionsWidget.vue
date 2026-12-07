@@ -132,7 +132,7 @@ function getTransactionCategory(transaction: TransactionInfoResponse): Transacti
 
 function getTransactionCategoryName(transaction: TransactionInfoResponse): string {
     if (transaction.type === TransactionType.ModifyBalance) {
-        return tt('Modify Balance');
+        return tt(transaction.balanceAdjustment ? 'Balance Adjustment' : 'Modify Balance');
     }
 
     const category = getTransactionCategory(transaction);

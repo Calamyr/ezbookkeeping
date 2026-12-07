@@ -343,6 +343,57 @@ func TestAlipayCsvFileImporterParseImportedData_AccountAliases(t *testing.T) {
 	}
 }
 
+func TestAlipayCsvFileImporterParseImportedData_PaymentWithDiscount(t *testing.T) {
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
+	const firstCard = "示例甲银行信用卡(1234)"
+	const secondCard = "示例乙银行信用卡(5678)"
+	ledger := []models.Account{
+		{AccountId: 1, Name: firstCard, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
+		{AccountId: 2, Name: secondCard, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
+		{AccountId: 3, Name: "花呗", Category: models.ACCOUNT_CATEGORY_CREDIT_CARD},
+		{AccountId: 4, Name: "余额宝", Category: models.ACCOUNT_CATEGORY_INVESTMENT},
+	}
+	tests := []struct {
+		method    string
+		accountID int64
+	}{
+		{firstCard + "&奖励金抵扣", 1},
+		{secondCard + "&商家折扣", 2},
+		{secondCard + "&红包&商家折扣", 2},
+		{"花呗&红包", 3},
+		{"花呗&奖励金抵扣", 3},
+		{"余额宝&奖励金抵扣", 4},
+		{firstCard + "&" + secondCard, 0},
+		{firstCard + "&红包&余额宝", 0},
+		{secondCard + "&商家折扣&未知方式", 0},
+		{"示例甲银行信用卡(9999)&奖励金抵扣", 0},
+	}
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			accounts := make(map[string]*models.Account, len(ledger))
+			for _, account := range ledger {
+				account.Type = models.ACCOUNT_TYPE_SINGLE_ACCOUNT
+				account.Currency = "CNY"
+				accounts[account.Name] = &account
+			}
+			record := "2024-02-11 09:12:30,17.42,示例商户,日用品,支出," + tt.method + ",交易成功\n"
+			data, err := simplifiedchinese.GB18030.NewEncoder().String(header + record)
+			require.NoError(t, err)
+			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, accounts, nil, nil, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, transactions, 1)
+			transaction := transactions[0]
+			assert.Equal(t, models.TRANSACTION_DB_TYPE_EXPENSE, transaction.Type)
+			assert.Equal(t, tt.method, transaction.OriginalSourceAccountName)
+			assert.Equal(t, tt.accountID, transaction.AccountId)
+			assert.Equal(t, int64(1742), transaction.Amount)
+		})
+	}
+}
+
 func TestAlipayCsvFileImporterParseImportedData_YuebaoWithdrawalToBankCard(t *testing.T) {
 	const header = "------------------------------------------------------------------------------------\n" +
 		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +

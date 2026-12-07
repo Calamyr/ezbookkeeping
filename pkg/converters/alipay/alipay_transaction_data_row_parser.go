@@ -132,7 +132,7 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 					case relatedAccountName == alipayYuebaoAccountName || (strings.HasPrefix(product, alipayYuebaoAccountName+"-") && strings.HasSuffix(product, alipayTransactionDataProductNameEarningText)):
 						data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = relatedAccountName
 						source = alipayYuebaoAccountName
-					case p.accountAlias(relatedAccountName) != "" || relatedAccountName == alipayBalanceAccountName:
+					case p.accountAlias(relatedAccountName) != "" || relatedAccountName == alipayBalanceAccountName || strings.Contains(relatedAccountName, "&"):
 						source = relatedAccountName
 					}
 				}
@@ -235,8 +235,9 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	}
 
 	if p.columns.relatedAccountColumnName != "" {
-		p.resolveAccountAlias(data, datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME, walletName)
-		p.resolveAccountAlias(data, datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME, walletName)
+		paymentMethod := dataRow.GetData(p.columns.relatedAccountColumnName)
+		p.resolveAccountAlias(data, datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME, walletName, paymentMethod)
+		p.resolveAccountAlias(data, datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME, walletName, paymentMethod)
 	}
 	return data, true, nil
 }
@@ -272,9 +273,44 @@ func (p *alipayTransactionDataRowParser) accountAlias(name string) string {
 	return ""
 }
 
-func (p *alipayTransactionDataRowParser) resolveAccountAlias(data map[datatable.TransactionDataTableColumn]string, column, originalColumn datatable.TransactionDataTableColumn, walletName string) {
+func (p *alipayTransactionDataRowParser) paymentAccount(method string) *models.Account {
+	if account := p.accounts[p.accountAlias(method)]; account != nil {
+		return account
+	}
+	primary, discounts, combined := strings.Cut(method, "&")
+	if !combined {
+		return nil
+	}
+	for _, discount := range strings.Split(discounts, "&") {
+		switch strings.TrimSpace(discount) {
+		case "红包", "奖励金抵扣", "商家折扣":
+		default:
+			return nil
+		}
+	}
+	primary = strings.TrimSpace(primary)
+	switch primary {
+	case "支付宝", "余额", alipayBalanceAccountName, "花呗", "蚂蚁花呗", alipayYuebaoAccountName:
+		if account := p.accounts[p.accountAlias(primary)]; account != nil {
+			return account
+		}
+		return p.accounts[primary]
+	}
+	if card := p.accounts[primary]; card != nil && alipayCardLastFour.MatchString(primary) {
+		switch card.Category {
+		case models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT, models.ACCOUNT_CATEGORY_SAVINGS_ACCOUNT, models.ACCOUNT_CATEGORY_CREDIT_CARD:
+			return card
+		}
+	}
+	return nil
+}
+
+func (p *alipayTransactionDataRowParser) resolveAccountAlias(data map[datatable.TransactionDataTableColumn]string, column, originalColumn datatable.TransactionDataTableColumn, walletName, paymentMethod string) {
 	name := data[column]
 	account := p.accounts[p.accountAlias(name)]
+	if name == paymentMethod {
+		account = p.paymentAccount(paymentMethod)
+	}
 	if name == walletName && p.accounts[name] == nil {
 		account = p.accounts[alipayBalanceAccountName]
 	}
@@ -287,7 +323,7 @@ func (p *alipayTransactionDataRowParser) resolveAccountAlias(data map[datatable.
 }
 
 func (p *alipayTransactionDataRowParser) creditCardRepaymentAccounts(source, target, currency string) (string, string) {
-	if alias := p.accounts[p.accountAlias(source)]; alias != nil {
+	if alias := p.paymentAccount(source); alias != nil {
 		source = alias.Name
 	} else if source == "余额" && p.accounts[source] == nil && p.accounts["支付宝"] != nil {
 		source = "支付宝"

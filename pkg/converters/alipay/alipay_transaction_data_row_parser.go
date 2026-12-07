@@ -35,7 +35,6 @@ const alipayTransactionDataProductNameTransferOutText = "转出"
 const alipayTransactionDataProductNameTransferText = "转账"
 const alipayTransactionDataProductNameRepaymentText = "还款"
 
-const alipayJiebeiAccountName = "蚂蚁借呗"
 const alipayBalanceAccountName = "支付宝余额"
 const alipayYuebaoAccountName = "余额宝"
 
@@ -68,11 +67,11 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 		// A hold or release changes the available balance without moving money.
 		return nil, false, nil
 	}
-	jiebeiDestination := ""
+	var loanSource, loanDestination string
 	if statusName == alipayTransactionDataStatusLoanDisbursedName && typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
-		jiebeiDestination = p.jiebeiDisbursementDestination(dataRow)
+		loanSource, loanDestination = p.loanDisbursementAccounts(dataRow)
 	}
-	if jiebeiDestination == "" && statusName != alipayTransactionDataStatusSuccessName &&
+	if loanSource == "" && statusName != alipayTransactionDataStatusSuccessName &&
 		statusName != alipayTransactionDataStatusPaymentSuccessName &&
 		statusName != alipayTransactionDataStatusPendingGoodsReceiptConfirmationName &&
 		statusName != alipayTransactionDataStatusRepaymentSuccessName &&
@@ -175,9 +174,9 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 				targetName = dataRow.GetData(p.columns.targetNameColumnName)
 			}
 
-			if jiebeiDestination != "" {
-				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayJiebeiAccountName
-				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = jiebeiDestination
+			if loanSource != "" {
+				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = loanSource
+				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = loanDestination
 			} else if productKind == "creditCardRepayment" && p.columns.relatedAccountColumnName != "" && (statusName == alipayTransactionDataStatusRepaymentSuccessName || successfulAppPayment) {
 				data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = relatedAccountName
 				data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = targetName
@@ -445,24 +444,22 @@ func (p *alipayTransactionDataRowParser) creditCardRepaymentAccounts(source, tar
 	return source, target
 }
 
-func (p *alipayTransactionDataRowParser) jiebeiDisbursementDestination(row datatable.CommonDataTableRow) string {
-	lender := row.GetData(p.columns.targetNameColumnName)
-	if lender != alipayJiebeiAccountName && lender != "借呗" {
-		return ""
-	}
-
-	account := row.GetData(p.columns.relatedAccountColumnName)
-	switch row.GetData(p.columns.productNameColumnName) {
-	case "蚂蚁借呗放款至余额", "借呗放款至余额":
-		if account == "余额" || account == alipayBalanceAccountName {
-			return alipayBalanceAccountName
+func (p *alipayTransactionDataRowParser) loanDisbursementAccounts(row datatable.CommonDataTableRow) (string, string) {
+	counterparty := row.GetData(p.columns.targetNameColumnName)
+	product := row.GetData(p.columns.productNameColumnName)
+	method := row.GetData(p.columns.relatedAccountColumnName)
+	for _, rule := range p.rules.LoanDisbursements {
+		if !slices.Contains(rule.Counterparties, counterparty) {
+			continue
 		}
-	case "蚂蚁借呗放款至银行卡", "借呗放款至银行卡":
-		if strings.Contains(account, "卡") || strings.Contains(account, "银行") {
-			return account
+		if slices.Contains(rule.BalanceProducts, product) && slices.Contains(rule.BalanceMethods, method) {
+			return rule.SourceAccount, alipayBalanceAccountName
+		}
+		if slices.Contains(rule.BankProducts, product) && (strings.Contains(method, "卡") || strings.Contains(method, "银行")) {
+			return rule.SourceAccount, method
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func (p *alipayTransactionDataRowParser) hasOriginalColumn(columnName string) bool {

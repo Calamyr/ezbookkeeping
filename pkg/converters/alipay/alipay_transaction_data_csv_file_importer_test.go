@@ -146,7 +146,7 @@ func TestAlipayCsvFileImporterParseImportedData_ParseRefundTransaction(t *testin
 	assert.Equal(t, "", allNewTransactions[0].OriginalCategoryName)
 }
 
-func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testing.T) {
+func TestAlipayCsvFileImporterParseImportedData_LoanDisbursement(t *testing.T) {
 	const header = "------------------------------------------------------------------------------------\n" +
 		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
 		"交易时间,金额,交易分类,备注,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
@@ -159,24 +159,33 @@ func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testin
 		"支付宝余额":    {AccountId: 2, Currency: "CNY"},
 		firstCard:  {AccountId: 3, Currency: "CNY"},
 		secondCard: {AccountId: 4, Currency: "CNY"},
+		"备用金":      {AccountId: 5, Currency: "CNY"},
 	}
 
 	tests := []struct {
 		name            string
 		fields          string
+		wantSource      string
 		wantDestination string
 		wantError       string
 	}{
-		{"loan to balance", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "支付宝余额", ""},
-		{"short lender name", "借呗,借呗放款至余额,不计收支,支付宝余额,放款成功", "支付宝余额", ""},
-		{"loan to first card", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支," + firstCard + ",放款成功", firstCard, ""},
-		{"loan to second card", "借呗,借呗放款至银行卡,不计收支," + secondCard + ",放款成功", secondCard, ""},
-		{"unrelated lender", "其他机构,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
-		{"bank disbursement to balance", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
-		{"balance disbursement to bank", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支," + firstCard + ",放款成功", "", errs.ErrTransactionTypeInvalid.Message},
-		{"missing bank destination", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
-		{"income instead of transfer", "蚂蚁借呗,蚂蚁借呗放款至余额,收入,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
-		{"unrecognized status", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款失败", "", errs.ErrTransactionTypeInvalid.Message},
+		{"loan to balance", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "蚂蚁借呗", "支付宝余额", ""},
+		{"short lender name", "借呗,借呗放款至余额,不计收支,支付宝余额,放款成功", "蚂蚁借呗", "支付宝余额", ""},
+		{"loan to first card", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支," + firstCard + ",放款成功", "蚂蚁借呗", firstCard, ""},
+		{"loan to second card", "借呗,借呗放款至银行卡,不计收支," + secondCard + ",放款成功", "蚂蚁借呗", secondCard, ""},
+		{"reserve fund withdrawal with empty method", "备用金,备用金取出至余额,不计收支,,放款成功", "备用金", "支付宝余额", ""},
+		{"reserve fund withdrawal with wallet", "备用金,备用金取出至余额,不计收支,余额,放款成功", "备用金", "支付宝余额", ""},
+		{"unrelated lender", "其他机构,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"bank disbursement to balance", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,余额,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"balance disbursement to bank", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支," + firstCard + ",放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"missing bank destination", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"missing jiebei wallet method", "借呗,借呗放款至余额,不计收支,,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"income instead of transfer", "蚂蚁借呗,蚂蚁借呗放款至余额,收入,余额,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"unrecognized status", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款失败", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"reserve fund product with different lender", "借呗,备用金取出至余额,不计收支,,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"reserve fund with different product", "备用金,借呗放款至余额,不计收支,余额,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"reserve fund with conflicting destination", "备用金,备用金取出至余额,不计收支," + firstCard + ",放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
+		{"reserve fund withdrawal marked as income", "备用金,备用金取出至余额,收入,,放款成功", "", "", errs.ErrTransactionTypeInvalid.Message},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,9 +200,9 @@ func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testin
 			require.Len(t, transactions, 1)
 			transaction := transactions[0]
 			assert.Equal(t, models.TRANSACTION_DB_TYPE_TRANSFER_OUT, transaction.Type)
-			assert.Equal(t, "蚂蚁借呗", transaction.OriginalSourceAccountName)
+			assert.Equal(t, tt.wantSource, transaction.OriginalSourceAccountName)
 			assert.Equal(t, tt.wantDestination, transaction.OriginalDestinationAccountName)
-			assert.Equal(t, accounts["蚂蚁借呗"].AccountId, transaction.AccountId)
+			assert.Equal(t, accounts[tt.wantSource].AccountId, transaction.AccountId)
 			assert.Equal(t, accounts[tt.wantDestination].AccountId, transaction.RelatedAccountId)
 			assert.Equal(t, int64(4275), transaction.Amount)
 			assert.Equal(t, int64(4275), transaction.RelatedAccountAmount)

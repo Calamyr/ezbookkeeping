@@ -13,6 +13,22 @@ import {
 } from '@/models/rule.ts';
 
 describe('rule', () => {
+    test('saving edited preview rules preserves local Alipay settings', () => {
+        const file = {
+            ezBookkeepingImportTransactionReplaceRules: [],
+            alipayPaymentRules: { paymentAliases: { 'sample alias': 'sample wallet' } },
+            alipayTransferOverrides: [{ product: 'sample deposit' }]
+        };
+        const parsed = ImportTransactionReplaceRules.parseFromJson(JSON.stringify(file), () => 'generated-id');
+        const rule = ImportTransactionReplaceRule.of(
+            'sample', 'Coffee',
+            ImportTransactionReplaceRuleConditionFieldType.Description,
+            ImportTransactionReplaceRuleConditionOperatorType.Equals,
+            'coffee', ImportTransactionReplaceRuleActionType.SetExpenseCategory, 'category-id'
+        );
+        expect(JSON.parse(parsed!.toJson([rule]))).toEqual({ ...file, ezBookkeepingImportTransactionReplaceRules: [rule.toJsonObject()] });
+    });
+
     test('should serialize and parse new rule format', () => {
         const rule = ImportTransactionReplaceRule.of(
             'id',

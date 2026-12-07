@@ -346,6 +346,7 @@ const showState = ref<boolean>(false);
 const loading = ref<boolean>(false);
 const presetMode = ref<boolean>(false);
 const rules = ref<ImportTransactionReplaceRule[]>([]);
+let loadedRuleFile: ImportTransactionReplaceRules | null = null;
 const initRules = ref<ImportTransactionReplaceRule[] | undefined>(undefined);
 const editingRule = ref<ImportTransactionReplaceRule | undefined>(undefined);
 const editingRuleName = ref<string>('');
@@ -559,6 +560,7 @@ function getAccountDisplayName(accountId: string | number): string {
 
 function open(options: { presetMode?: boolean, initialRules?: ImportTransactionReplaceRule[], expenseCategoryNames: NameValue[], incomeCategoryNames: NameValue[], transferCategoryNames: NameValue[], sourceAccountNames: NameValue[], destinationAccountNames: NameValue[], tagNames: NameValue[], selectedTransactionCount: number }): Promise<BatchApplyRulesDialogResponse> {
     presetMode.value = !!options.presetMode;
+    loadedRuleFile = null;
     rules.value = ImportTransactionReplaceRule.clone(options.initialRules || []);
     initRules.value = options.initialRules;
     editingRule.value = undefined;
@@ -729,6 +731,7 @@ function loadReplaceRuleFile(): void {
         const result = ImportTransactionReplaceRules.parseFromJson(content, generateRandomUUID);
 
         if (result) {
+            loadedRuleFile = result;
             rules.value = result.getRules();
         } else {
             logger.error('Failed to parse replace rule file');
@@ -742,7 +745,8 @@ function loadReplaceRuleFile(): void {
 
 function saveReplaceRuleFile(): void {
     const fileName = KnownFileType.JSON.formatFileName(tt('dataExport.defaultImportReplaceRuleFileName'));
-    startDownloadFile(fileName, KnownFileType.JSON.createBlob(ImportTransactionReplaceRules.of(rules.value).toJson()));
+    const ruleFile = loadedRuleFile ?? ImportTransactionReplaceRules.of(rules.value);
+    startDownloadFile(fileName, KnownFileType.JSON.createBlob(ruleFile.toJson(rules.value)));
 }
 
 function clearAllRules(): void {

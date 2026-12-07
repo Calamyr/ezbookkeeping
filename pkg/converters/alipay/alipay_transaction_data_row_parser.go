@@ -53,9 +53,11 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	}
 
 	statusName := dataRow.GetData(p.columns.statusColumnName)
-	isJiebeiDisbursement := statusName == alipayTransactionDataStatusLoanDisbursedName &&
-		typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] && p.isJiebeiPaymentToBalance(dataRow)
-	if !isJiebeiDisbursement && statusName != alipayTransactionDataStatusSuccessName &&
+	jiebeiDestination := ""
+	if statusName == alipayTransactionDataStatusLoanDisbursedName && typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
+		jiebeiDestination = p.jiebeiDisbursementDestination(dataRow)
+	}
+	if jiebeiDestination == "" && statusName != alipayTransactionDataStatusSuccessName &&
 		statusName != alipayTransactionDataStatusPaymentSuccessName &&
 		statusName != alipayTransactionDataStatusPendingGoodsReceiptConfirmationName &&
 		statusName != alipayTransactionDataStatusRepaymentSuccessName &&
@@ -138,9 +140,9 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 				productName = dataRow.GetData(p.columns.productNameColumnName)
 			}
 
-			if isJiebeiDisbursement {
+			if jiebeiDestination != "" {
 				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayJiebeiAccountName
-				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = alipayBalanceAccountName
+				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = jiebeiDestination
 			} else if statusName == alipayTransactionDataStatusRefundSuccessName {
 				if len(productName) > len(alipayTransactionDataProductNamePurchaseInvestmentText) && strings.Index(productName, alipayTransactionDataProductNamePurchaseInvestmentText) == len(productName)-len(alipayTransactionDataProductNamePurchaseInvestmentText) { // purchase investment
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
@@ -207,13 +209,24 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	return data, true, nil
 }
 
-func (p *alipayTransactionDataRowParser) isJiebeiPaymentToBalance(row datatable.CommonDataTableRow) bool {
+func (p *alipayTransactionDataRowParser) jiebeiDisbursementDestination(row datatable.CommonDataTableRow) string {
 	lender := row.GetData(p.columns.targetNameColumnName)
-	product := row.GetData(p.columns.productNameColumnName)
+	if lender != alipayJiebeiAccountName && lender != "借呗" {
+		return ""
+	}
+
 	account := row.GetData(p.columns.relatedAccountColumnName)
-	return (lender == alipayJiebeiAccountName || lender == "借呗") &&
-		(product == "蚂蚁借呗放款至余额" || product == "借呗放款至余额") &&
-		(account == "余额" || account == alipayBalanceAccountName)
+	switch row.GetData(p.columns.productNameColumnName) {
+	case "蚂蚁借呗放款至余额", "借呗放款至余额":
+		if account == "余额" || account == alipayBalanceAccountName {
+			return alipayBalanceAccountName
+		}
+	case "蚂蚁借呗放款至银行卡", "借呗放款至银行卡":
+		if strings.Contains(account, "卡") || strings.Contains(account, "银行") {
+			return account
+		}
+	}
+	return ""
 }
 
 func (p *alipayTransactionDataRowParser) hasOriginalColumn(columnName string) bool {

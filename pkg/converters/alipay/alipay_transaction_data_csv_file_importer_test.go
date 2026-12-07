@@ -150,26 +150,38 @@ func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testin
 		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
 		"交易时间,金额,交易分类,备注,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
 	const recordPrefix = "2024-02-10 09:12:30,42.75,信用借还,测试备注,"
+	const firstCard = "测试甲银行储蓄卡(1357)"
+	const secondCard = "测试乙银行储蓄卡(2468)"
 	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	accounts := map[string]*models.Account{
+		"蚂蚁借呗":     {AccountId: 1, Currency: "CNY"},
+		"支付宝余额":    {AccountId: 2, Currency: "CNY"},
+		firstCard:  {AccountId: 3, Currency: "CNY"},
+		secondCard: {AccountId: 4, Currency: "CNY"},
+	}
 
 	tests := []struct {
-		name      string
-		fields    string
-		wantError string
+		name            string
+		fields          string
+		wantDestination string
+		wantError       string
 	}{
-		{"loan to balance", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款成功", ""},
-		{"short lender name", "借呗,借呗放款至余额,不计收支,支付宝余额,放款成功", ""},
-		{"unrelated lender", "其他机构,蚂蚁借呗放款至余额,不计收支,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
-		{"disbursement to bank", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
-		{"bank payment method", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,银行卡,放款成功", errs.ErrTransactionTypeInvalid.Message},
-		{"income instead of transfer", "蚂蚁借呗,蚂蚁借呗放款至余额,收入,余额,放款成功", errs.ErrTransactionTypeInvalid.Message},
-		{"unrecognized status", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款失败", errs.ErrTransactionTypeInvalid.Message},
+		{"loan to balance", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "支付宝余额", ""},
+		{"short lender name", "借呗,借呗放款至余额,不计收支,支付宝余额,放款成功", "支付宝余额", ""},
+		{"loan to first card", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支," + firstCard + ",放款成功", firstCard, ""},
+		{"loan to second card", "借呗,借呗放款至银行卡,不计收支," + secondCard + ",放款成功", secondCard, ""},
+		{"unrelated lender", "其他机构,蚂蚁借呗放款至余额,不计收支,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
+		{"bank disbursement to balance", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
+		{"balance disbursement to bank", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支," + firstCard + ",放款成功", "", errs.ErrTransactionTypeInvalid.Message},
+		{"missing bank destination", "蚂蚁借呗,蚂蚁借呗放款至银行卡,不计收支,,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
+		{"income instead of transfer", "蚂蚁借呗,蚂蚁借呗放款至余额,收入,余额,放款成功", "", errs.ErrTransactionTypeInvalid.Message},
+		{"unrecognized status", "蚂蚁借呗,蚂蚁借呗放款至余额,不计收支,余额,放款失败", "", errs.ErrTransactionTypeInvalid.Message},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			data, err := simplifiedchinese.GB18030.NewEncoder().String(header + recordPrefix + tt.fields + "\n")
 			require.NoError(t, err)
-			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, nil, nil, nil, nil, nil)
+			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, accounts, nil, nil, nil, nil)
 			if tt.wantError != "" {
 				require.EqualError(t, err, tt.wantError)
 				return
@@ -179,7 +191,9 @@ func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testin
 			transaction := transactions[0]
 			assert.Equal(t, models.TRANSACTION_DB_TYPE_TRANSFER_OUT, transaction.Type)
 			assert.Equal(t, "蚂蚁借呗", transaction.OriginalSourceAccountName)
-			assert.Equal(t, "支付宝余额", transaction.OriginalDestinationAccountName)
+			assert.Equal(t, tt.wantDestination, transaction.OriginalDestinationAccountName)
+			assert.Equal(t, accounts["蚂蚁借呗"].AccountId, transaction.AccountId)
+			assert.Equal(t, accounts[tt.wantDestination].AccountId, transaction.RelatedAccountId)
 			assert.Equal(t, int64(4275), transaction.Amount)
 			assert.Equal(t, int64(4275), transaction.RelatedAccountAmount)
 			assert.Equal(t, "信用借还", transaction.OriginalCategoryName)

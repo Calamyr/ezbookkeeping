@@ -15,13 +15,15 @@ import (
 )
 
 var alipayTransactionSupportedColumns = map[datatable.TransactionDataTableColumn]bool{
-	datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TIME:     true,
-	datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE:     true,
-	datatable.TRANSACTION_DATA_TABLE_SUB_CATEGORY:         true,
-	datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME:         true,
-	datatable.TRANSACTION_DATA_TABLE_AMOUNT:               true,
-	datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME: true,
-	datatable.TRANSACTION_DATA_TABLE_DESCRIPTION:          true,
+	datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TIME:              true,
+	datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE:              true,
+	datatable.TRANSACTION_DATA_TABLE_SUB_CATEGORY:                  true,
+	datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME:                  true,
+	datatable.TRANSACTION_DATA_TABLE_AMOUNT:                        true,
+	datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME:          true,
+	datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME:         true,
+	datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME: true,
+	datatable.TRANSACTION_DATA_TABLE_DESCRIPTION:                   true,
 }
 
 var alipayTransactionTypeNameMapping = map[models.TransactionType]string{
@@ -76,7 +78,7 @@ func (c *alipayTransactionDataCsvFileImporter) ParseImportedData(ctx core.Contex
 		return nil, nil, nil, nil, nil, nil, errs.ErrMissingRequiredFieldInHeaderRow
 	}
 
-	transactionRowParser := createAlipayTransactionDataRowParser(c.originalColumnNames, dataTable.HeaderColumnNames())
+	transactionRowParser := createAlipayTransactionDataRowParser(c.originalColumnNames, dataTable.HeaderColumnNames(), accountMap)
 	transactionDataTable := datatable.CreateNewTransactionDataTableFromCommonDataTable(commonDataTable, alipayTransactionSupportedColumns, transactionRowParser)
 	dataTableImporter := converter.CreateNewSimpleImporterWithTypeNameMapping(alipayTransactionTypeNameMapping)
 

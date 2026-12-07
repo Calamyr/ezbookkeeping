@@ -29,6 +29,15 @@ type DataTableTransactionDataImporter struct {
 	transactionTagSeparator string
 }
 
+func originalAccountName(table datatable.TransactionDataTable, row datatable.TransactionDataRow, column datatable.TransactionDataTableColumn, name string) string {
+	if table.HasColumn(column) {
+		if original := row.GetData(column); original != "" {
+			return original
+		}
+	}
+	return name
+}
+
 // ParseImportedData returns the imported transaction data
 func (c *DataTableTransactionDataImporter) ParseImportedData(ctx core.Context, user *models.User, dataTable datatable.TransactionDataTable, defaultTimezone *time.Location, additionalOptions TransactionDataImporterOptions, accountMap map[string]*models.Account, expenseCategoryMap map[string]map[string]*models.TransactionCategory, incomeCategoryMap map[string]map[string]*models.TransactionCategory, transferCategoryMap map[string]map[string]*models.TransactionCategory, tagMap map[string]*models.TransactionTag) (models.ImportedTransactionSlice, []*models.Account, []*models.TransactionCategory, []*models.TransactionCategory, []*models.TransactionCategory, []*models.TransactionTag, error) {
 	if dataTable.TransactionRowCount() < 1 {
@@ -387,9 +396,9 @@ func (c *DataTableTransactionDataImporter) ParseImportedData(ctx core.Context, u
 			},
 			TagIds:                             tagIds,
 			OriginalCategoryName:               subCategoryName,
-			OriginalSourceAccountName:          accountName,
+			OriginalSourceAccountName:          originalAccountName(dataTable, dataRow, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME, accountName),
 			OriginalSourceAccountCurrency:      accountCurrency,
-			OriginalDestinationAccountName:     account2Name,
+			OriginalDestinationAccountName:     originalAccountName(dataTable, dataRow, datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME, account2Name),
 			OriginalDestinationAccountCurrency: account2Currency,
 			OriginalTagNames:                   tagNames,
 		}

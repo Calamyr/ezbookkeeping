@@ -16,6 +16,7 @@ const alipayTransactionDataStatusSuccessName = "交易成功"
 const alipayTransactionDataStatusPaymentSuccessName = "支付成功"
 const alipayTransactionDataStatusPendingGoodsReceiptConfirmationName = "等待确认收货"
 const alipayTransactionDataStatusRepaymentSuccessName = "还款成功"
+const alipayTransactionDataStatusLoanDisbursedName = "放款成功"
 const alipayTransactionDataStatusClosedName = "交易关闭"
 const alipayTransactionDataStatusClosedName2 = "已关闭"
 const alipayTransactionDataStatusRefundSuccessName = "退款成功"
@@ -32,6 +33,9 @@ const alipayTransactionDataProductNameTransferOutText = "转出"
 const alipayTransactionDataProductNameTransferText = "转账"
 const alipayTransactionDataProductNameRepaymentText = "还款"
 
+const alipayJiebeiAccountName = "蚂蚁借呗"
+const alipayBalanceAccountName = "支付宝余额"
+
 // alipayTransactionDataRowParser defines the structure of alipay transaction data row parser
 type alipayTransactionDataRowParser struct {
 	columns                    alipayTransactionColumnNames
@@ -40,23 +44,27 @@ type alipayTransactionDataRowParser struct {
 
 // Parse returns the converted transaction data row
 func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.User, dataRow datatable.CommonDataTableRow, rowId string) (rowData map[datatable.TransactionDataTableColumn]string, rowDataValid bool, err error) {
-	if dataRow.GetData(p.columns.typeColumnName) != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] &&
-		dataRow.GetData(p.columns.typeColumnName) != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_EXPENSE] &&
-		dataRow.GetData(p.columns.typeColumnName) != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
-		log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because type is \"%s\"", rowId, dataRow.GetData(p.columns.typeColumnName))
-		return nil, false, errs.NewImportError(errs.ErrTransactionTypeInvalid, rowId, dataRow.GetData(p.columns.typeColumnName))
+	typeName := dataRow.GetData(p.columns.typeColumnName)
+	if typeName != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] &&
+		typeName != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_EXPENSE] &&
+		typeName != alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
+		log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because type is \"%s\"", rowId, typeName)
+		return nil, false, errs.NewImportError(errs.ErrTransactionTypeInvalid, rowId, typeName)
 	}
 
-	if dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusSuccessName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusPaymentSuccessName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusPendingGoodsReceiptConfirmationName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusRepaymentSuccessName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusClosedName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusClosedName2 &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusRefundSuccessName &&
-		dataRow.GetData(p.columns.statusColumnName) != alipayTransactionDataStatusTaxRefundSuccessName {
-		log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because status is \"%s\"", rowId, dataRow.GetData(p.columns.statusColumnName))
-		return nil, false, errs.NewImportError(errs.ErrTransactionTypeInvalid, rowId, dataRow.GetData(p.columns.statusColumnName))
+	statusName := dataRow.GetData(p.columns.statusColumnName)
+	isJiebeiDisbursement := statusName == alipayTransactionDataStatusLoanDisbursedName &&
+		typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] && p.isJiebeiPaymentToBalance(dataRow)
+	if !isJiebeiDisbursement && statusName != alipayTransactionDataStatusSuccessName &&
+		statusName != alipayTransactionDataStatusPaymentSuccessName &&
+		statusName != alipayTransactionDataStatusPendingGoodsReceiptConfirmationName &&
+		statusName != alipayTransactionDataStatusRepaymentSuccessName &&
+		statusName != alipayTransactionDataStatusClosedName &&
+		statusName != alipayTransactionDataStatusClosedName2 &&
+		statusName != alipayTransactionDataStatusRefundSuccessName &&
+		statusName != alipayTransactionDataStatusTaxRefundSuccessName {
+		log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because status is \"%s\"", rowId, statusName)
+		return nil, false, errs.NewImportError(errs.ErrTransactionTypeInvalid, rowId, statusName)
 	}
 
 	data := make(map[datatable.TransactionDataTableColumn]string, len(alipayTransactionSupportedColumns))
@@ -89,12 +97,6 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 		relatedAccountName = dataRow.GetData(p.columns.relatedAccountColumnName)
 	}
 
-	statusName := ""
-
-	if p.hasOriginalColumn(p.columns.statusColumnName) {
-		statusName = dataRow.GetData(p.columns.statusColumnName)
-	}
-
 	locale := user.Language
 
 	if locale == "" {
@@ -104,9 +106,9 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	localeTextItems := locales.GetLocaleTextItems(locale)
 
 	if p.hasOriginalColumn(p.columns.typeColumnName) {
-		data[datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE] = dataRow.GetData(p.columns.typeColumnName)
+		data[datatable.TRANSACTION_DATA_TABLE_TRANSACTION_TYPE] = typeName
 
-		if dataRow.GetData(p.columns.typeColumnName) == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] {
+		if typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_INCOME] {
 			if statusName == alipayTransactionDataStatusClosedName || statusName == alipayTransactionDataStatusClosedName2 {
 				log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because income transaction is closed", rowId)
 				return nil, false, nil
@@ -119,7 +121,7 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = ""
 				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = ""
 			}
-		} else if dataRow.GetData(p.columns.typeColumnName) == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
+		} else if typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] {
 			if statusName == alipayTransactionDataStatusClosedName || statusName == alipayTransactionDataStatusClosedName2 {
 				log.Warnf(ctx, "[alipay_transaction_data_row_parser.Parse] skip parsing transaction in \"%s\", because non-income/expense transaction is closed", rowId)
 				return nil, false, nil
@@ -136,7 +138,10 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 				productName = dataRow.GetData(p.columns.productNameColumnName)
 			}
 
-			if statusName == alipayTransactionDataStatusRefundSuccessName {
+			if isJiebeiDisbursement {
+				data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = alipayJiebeiAccountName
+				data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = alipayBalanceAccountName
+			} else if statusName == alipayTransactionDataStatusRefundSuccessName {
 				if len(productName) > len(alipayTransactionDataProductNamePurchaseInvestmentText) && strings.Index(productName, alipayTransactionDataProductNamePurchaseInvestmentText) == len(productName)-len(alipayTransactionDataProductNamePurchaseInvestmentText) { // purchase investment
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
 					data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = targetName
@@ -200,6 +205,15 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	}
 
 	return data, true, nil
+}
+
+func (p *alipayTransactionDataRowParser) isJiebeiPaymentToBalance(row datatable.CommonDataTableRow) bool {
+	lender := row.GetData(p.columns.targetNameColumnName)
+	product := row.GetData(p.columns.productNameColumnName)
+	account := row.GetData(p.columns.relatedAccountColumnName)
+	return (lender == alipayJiebeiAccountName || lender == "借呗") &&
+		(product == "蚂蚁借呗放款至余额" || product == "借呗放款至余额") &&
+		(account == "余额" || account == alipayBalanceAccountName)
 }
 
 func (p *alipayTransactionDataRowParser) hasOriginalColumn(columnName string) bool {

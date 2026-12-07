@@ -1,6 +1,7 @@
 package alipay
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -198,6 +199,79 @@ func TestAlipayCsvFileImporterParseImportedData_JiebeiLoanDisbursement(t *testin
 			assert.Equal(t, int64(4275), transaction.RelatedAccountAmount)
 			assert.Equal(t, "信用借还", transaction.OriginalCategoryName)
 			assert.Equal(t, "测试备注", transaction.Comment)
+		})
+	}
+}
+
+func TestAlipayCsvFileImporterParseImportedData_CreditCardRepayment(t *testing.T) {
+	const header = "------------------------------------------------------------------------------------\n" +
+		"------------------------支付宝（中国）网络技术有限公司  电子客户回单------------------------\n" +
+		"交易时间,金额,交易对方,商品说明,收/支,收/付款方式,交易状态\n"
+	const recordPrefix = "2024-02-11 09:12:30,12.34,"
+	const firstCard = "示例甲银行信用卡(1234)"
+	const secondCard = "示例乙银行信用卡(5678)"
+	const unknownCard = "示例甲银行信用卡(9999)"
+	user := &models.User{Uid: 1, DefaultCurrency: "CNY"}
+	ledger := []models.Account{
+		{AccountId: 1, Category: models.ACCOUNT_CATEGORY_VIRTUAL, Name: "余额"},
+		{AccountId: 2, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: firstCard},
+		{AccountId: 3, Category: models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT, Name: "示例甲银行储蓄卡(4321)"},
+		{AccountId: 4, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: secondCard},
+		{AccountId: 5, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: "示例乙银行信用卡(8765)"},
+		{AccountId: 6, Category: models.ACCOUNT_CATEGORY_CHECKING_ACCOUNT, Name: "示例丙银行"},
+		{AccountId: 7, Category: models.ACCOUNT_CATEGORY_VIRTUAL, Name: "支付宝"},
+		{AccountId: 8, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: "示例丁银行"},
+		{AccountId: 9, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: "示例丁银行信用卡(3456)"},
+		{AccountId: 10, Category: models.ACCOUNT_CATEGORY_CREDIT_CARD, Name: "示例戊银行信用卡(7890)", Currency: "USD"},
+		{AccountId: 11, Category: models.ACCOUNT_CATEGORY_SAVINGS_ACCOUNT, Name: "示例甲银行"},
+	}
+	tests := []struct {
+		name        string
+		fields      string
+		wantType    models.TransactionDbType
+		sourceID    int64
+		targetID    int64
+		omitBalance bool
+	}{
+		{"only credit card despite same-name savings", "示例甲银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 2, false},
+		{"fall back to Alipay wallet", "示例甲银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 7, 2, true},
+		{"two cards", "示例乙银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
+		{"two cards including bare issuer", "示例丁银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
+		{"same-name debit account only", "示例丙银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
+		{"only foreign currency card", "示例戊银行,信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
+		{"explicit card among two", secondCard + ",信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 4, false},
+		{"unknown explicit card", unknownCard + ",信用卡还款,不计收支,余额,还款成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 0, false},
+		{"ordinary transfer", "示例甲银行,普通转账,不计收支,余额,交易成功", models.TRANSACTION_DB_TYPE_TRANSFER_OUT, 1, 11, false},
+		{"purchase with card suffix", "商户,日用品,支出," + secondCard + ",交易成功", models.TRANSACTION_DB_TYPE_EXPENSE, 4, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			accounts := make(map[string]*models.Account, len(ledger))
+			for _, account := range ledger {
+				if account.Currency == "" {
+					account.Currency = "CNY"
+				}
+				account.Type = models.ACCOUNT_TYPE_SINGLE_ACCOUNT
+				accounts[account.Name] = &account
+			}
+			if tt.omitBalance {
+				delete(accounts, "余额")
+			}
+			data, err := simplifiedchinese.GB18030.NewEncoder().String(header + recordPrefix + tt.fields + "\n")
+			require.NoError(t, err)
+			transactions, _, _, _, _, _, err := AlipayAppTransactionDataCsvFileImporter.ParseImportedData(core.NewNullContext(), user, []byte(data), time.UTC, converter.DefaultImporterOptions, accounts, nil, nil, nil, nil)
+			require.NoError(t, err)
+			require.Len(t, transactions, 1)
+			transaction := transactions[0]
+			assert.Equal(t, tt.wantType, transaction.Type)
+			assert.Equal(t, tt.sourceID, transaction.AccountId)
+			assert.Equal(t, tt.targetID, transaction.RelatedAccountId)
+			assert.Equal(t, int64(1234), transaction.Amount)
+			fields := strings.Split(tt.fields, ",")
+			assert.Equal(t, fields[3], transaction.OriginalSourceAccountName)
+			if tt.wantType == models.TRANSACTION_DB_TYPE_TRANSFER_OUT {
+				assert.Equal(t, fields[0], transaction.OriginalDestinationAccountName)
+			}
 		})
 	}
 }

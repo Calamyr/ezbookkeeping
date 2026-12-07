@@ -1,6 +1,7 @@
 package alipay
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/mayswind/ezbookkeeping/pkg/converters/datatable"
@@ -36,10 +37,14 @@ const alipayTransactionDataProductNameRepaymentText = "还款"
 const alipayJiebeiAccountName = "蚂蚁借呗"
 const alipayBalanceAccountName = "支付宝余额"
 
+var alipayBankCardName = regexp.MustCompile(`^(.+银行)\s*(?:信用卡)?\s*(?:\([0-9]{4}\)|（[0-9]{4}）)?$`)
+
 // alipayTransactionDataRowParser defines the structure of alipay transaction data row parser
 type alipayTransactionDataRowParser struct {
 	columns                    alipayTransactionColumnNames
 	existedOriginalDataColumns map[string]bool
+	accounts                   map[string]*models.Account
+	uniqueCardByBank           map[string]*models.Account
 }
 
 // Parse returns the converted transaction data row
@@ -182,6 +187,11 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
 					data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = targetName
 				} else if strings.Index(productName, alipayTransactionDataProductNameRepaymentText) >= 0 { // repayment
+					if productName == "信用卡还款" && statusName == alipayTransactionDataStatusRepaymentSuccessName && p.columns.relatedAccountColumnName != "" {
+						data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_ACCOUNT_NAME] = relatedAccountName
+						data[datatable.TRANSACTION_DATA_TABLE_ORIGINAL_RELATED_ACCOUNT_NAME] = targetName
+						relatedAccountName, targetName = p.creditCardRepaymentAccounts(relatedAccountName, targetName, user.DefaultCurrency)
+					}
 					data[datatable.TRANSACTION_DATA_TABLE_ACCOUNT_NAME] = relatedAccountName
 					data[datatable.TRANSACTION_DATA_TABLE_RELATED_ACCOUNT_NAME] = targetName
 				} else {
@@ -207,6 +217,26 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 	}
 
 	return data, true, nil
+}
+
+func (p *alipayTransactionDataRowParser) creditCardRepaymentAccounts(source, target, currency string) (string, string) {
+	if source == "余额" && p.accounts[source] == nil && p.accounts["支付宝"] != nil {
+		source = "支付宝"
+	}
+	if !strings.HasSuffix(target, "银行") {
+		return source, target
+	}
+	if account := p.accounts[source]; account != nil {
+		currency = account.Currency
+	}
+	if card := p.uniqueCardByBank[target]; card != nil && card.Currency == currency {
+		return source, card.Name
+	}
+	if p.accounts[target] != nil {
+		// Suppress an exact name match to a deposit account or to one of several cards.
+		return source, ""
+	}
+	return source, target
 }
 
 func (p *alipayTransactionDataRowParser) jiebeiDisbursementDestination(row datatable.CommonDataTableRow) string {
@@ -235,15 +265,37 @@ func (p *alipayTransactionDataRowParser) hasOriginalColumn(columnName string) bo
 }
 
 // createAlipayTransactionDataRowParser returns alipay transaction data row parser
-func createAlipayTransactionDataRowParser(originalColumnNames alipayTransactionColumnNames, headerColumnNames []string) datatable.CommonTransactionDataRowParser {
+func createAlipayTransactionDataRowParser(originalColumnNames alipayTransactionColumnNames, headerColumnNames []string, accountMap map[string]*models.Account) datatable.CommonTransactionDataRowParser {
 	existedOriginalDataColumns := make(map[string]bool, len(headerColumnNames))
 
 	for i := 0; i < len(headerColumnNames); i++ {
 		existedOriginalDataColumns[headerColumnNames[i]] = true
 	}
 
+	// The generic importer adds placeholders to accountMap while reading rows.
+	// Only accounts already in the ledger may resolve a repayment.
+	accounts := make(map[string]*models.Account)
+	uniqueCardByBank := make(map[string]*models.Account)
+	for name, account := range accountMap {
+		if account == nil || account.AccountId <= 0 || account.Hidden || account.Deleted || account.Type == models.ACCOUNT_TYPE_MULTI_SUB_ACCOUNTS {
+			continue
+		}
+		accounts[name] = account
+		if account.Category == models.ACCOUNT_CATEGORY_CREDIT_CARD {
+			if match := alipayBankCardName.FindStringSubmatch(name); match != nil {
+				bank := match[1]
+				if _, seen := uniqueCardByBank[bank]; seen {
+					uniqueCardByBank[bank] = nil
+				} else {
+					uniqueCardByBank[bank] = account
+				}
+			}
+		}
+	}
 	return &alipayTransactionDataRowParser{
 		columns:                    originalColumnNames,
 		existedOriginalDataColumns: existedOriginalDataColumns,
+		accounts:                   accounts,
+		uniqueCardByBank:           uniqueCardByBank,
 	}
 }

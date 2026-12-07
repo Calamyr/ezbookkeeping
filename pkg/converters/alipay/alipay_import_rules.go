@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
 )
 
@@ -22,13 +23,14 @@ type alipayLoanDisbursementRule struct {
 
 type alipayImportRules struct {
 	alipayImportRuleOverrides
-	AccountAliases           map[string]string            `json:"accountAliases"`
-	FallbackAccountAliases   map[string]string            `json:"fallbackAccountAliases"`
-	FallbackPaymentAliases   map[string]string            `json:"fallbackPaymentAliases"`
-	StandalonePaymentMethods []string                     `json:"standalonePaymentMethods"`
-	CombinedPaymentAccounts  []string                     `json:"combinedPaymentAccounts"`
-	Products                 map[string]string            `json:"products"`
-	LoanDisbursements        []alipayLoanDisbursementRule `json:"loanDisbursements"`
+	AccountAliases                 map[string]string            `json:"accountAliases"`
+	FallbackAccountAliases         map[string]string            `json:"fallbackAccountAliases"`
+	FallbackPaymentAliases         map[string]string            `json:"fallbackPaymentAliases"`
+	StandalonePaymentMethods       []string                     `json:"standalonePaymentMethods"`
+	CombinedPaymentAccounts        []string                     `json:"combinedPaymentAccounts"`
+	Products                       map[string]string            `json:"products"`
+	LoanDisbursements              []alipayLoanDisbursementRule `json:"loanDisbursements"`
+	AuctionDepositProductsByStatus map[string]*regexp.Regexp    `json:"auctionDepositProductsByStatus"`
 }
 
 //go:embed alipay_import_rules.json

@@ -63,7 +63,8 @@ func (p *alipayTransactionDataRowParser) Parse(ctx core.Context, user *models.Us
 
 	statusName := dataRow.GetData(p.columns.statusColumnName)
 	productName := dataRow.GetData(p.columns.productNameColumnName)
-	if typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] && isAlipayAuctionDepositHold(productName, statusName) {
+	holdProduct := p.rules.AuctionDepositProductsByStatus[statusName]
+	if holdProduct != nil && typeName == alipayTransactionTypeNameMapping[models.TRANSACTION_TYPE_TRANSFER] && holdProduct.MatchString(productName) {
 		// A hold or release changes the available balance without moving money.
 		return nil, false, nil
 	}
@@ -299,17 +300,6 @@ func (p *alipayTransactionDataRowParser) balanceWallet(walletName string) *model
 		}
 	}
 	return wallet
-}
-
-func isAlipayAuctionDepositHold(product, status string) bool {
-	switch status {
-	case "冻结成功":
-		return strings.HasPrefix(product, "淘宝商品拍卖-冻结-") && strings.Contains(product, "保证金")
-	case "解冻成功":
-		return strings.HasPrefix(product, "淘宝商品拍卖-解冻-") && strings.Contains(product, "保证金")
-	default:
-		return false
-	}
 }
 
 func (p *alipayTransactionDataRowParser) yuebaoWithdrawalDestination(channel, counterparty string) (name, originalName string) {

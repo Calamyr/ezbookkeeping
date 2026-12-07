@@ -252,23 +252,27 @@ export class ImportTransactionReplaceRules {
 
     private readonly rules: ImportTransactionReplaceRule[];
 
-    private constructor(rules: ImportTransactionReplaceRule[]) {
+    private readonly localSections: Record<string, unknown>;
+
+    private constructor(rules: ImportTransactionReplaceRule[], localSections: Record<string, unknown> = {}) {
         this.rules = rules;
+        this.localSections = localSections;
     }
 
     public getRules(): ImportTransactionReplaceRule[] {
         return this.rules;
     }
 
-    public toJson(): string {
+    public toJson(rules: ImportTransactionReplaceRule[] = this.rules): string {
         const result: unknown[] = [];
 
-        for (const rule of this.rules) {
+        for (const rule of rules) {
             result.push(rule.toJsonObject());
         }
 
         return JSON.stringify({
-            [ImportTransactionReplaceRules.JSON_ROOT_FIELD]: result
+            [ImportTransactionReplaceRules.JSON_ROOT_FIELD]: result,
+            ...this.localSections
         });
     }
 
@@ -299,7 +303,13 @@ export class ImportTransactionReplaceRules {
                 return null;
             }
 
-            const result = new ImportTransactionReplaceRules([]);
+            const localSections: Record<string, unknown> = {};
+            for (const field of ['alipayPaymentRules', 'alipayTransferOverrides']) {
+                if (Object.prototype.hasOwnProperty.call(parsed, field)) {
+                    localSections[field] = parsed[field];
+                }
+            }
+            const result = new ImportTransactionReplaceRules([], localSections);
 
             for (const rule of root) {
                 const parsedRule = ImportTransactionReplaceRule.parse(rule, generateId);
